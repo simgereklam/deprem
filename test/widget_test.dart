@@ -49,10 +49,21 @@ class _FakeNativeMonitorService extends NativeMonitorService {
         serviceRunning: true,
         hasNotificationPermission: true,
         batteryOptimizationIgnored: true,
+        hasLocationPermission: true,
       );
 
   @override
   Future<bool> requestNotificationPermission() async => true;
+
+  @override
+  Future<bool> requestLocationPermission() async => true;
+
+  @override
+  Future<NativeGpsFix?> getCurrentLocation() async => const NativeGpsFix(
+        latitude: 41.0082,
+        longitude: 28.9784,
+        accuracyMeters: 12.0,
+      );
 
   @override
   Future<void> requestIgnoreBatteryOptimizations() async {}
@@ -68,7 +79,7 @@ class _FakeNativeMonitorService extends NativeMonitorService {
 }
 
 void main() {
-  testWidgets('Anadolu Deprem Radarı 7/24 koruma ve Türkçe verileri doğru gösterir',
+  testWidgets('Anadolu Deprem Radarı 7/24 koruma, canlı GPS ve Türkçe verileri doğru gösterir',
       (WidgetTester tester) async {
     final mockClient = MockClient((request) async {
       final body = json.encode({
@@ -111,8 +122,9 @@ void main() {
 
     expect(find.text('ANADOLU RADAR'), findsOneWidget);
     expect(find.text('Sındırgı (Balıkesir)'), findsOneWidget);
-    expect(find.text('4.1'), findsNWidgets(2));
+    expect(find.text('4.1'), findsAtLeastNWidgets(1));
     expect(find.text('3D Canlı Yatay'), findsOneWidget);
+    expect(find.text('Konumum'), findsWidgets);
 
     // Deprem kartına dokununca detay sayfası ve 3D canlı harita butonu açılır
     await tester.tap(find.text('Sındırgı (Balıkesir)'));

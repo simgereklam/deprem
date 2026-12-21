@@ -9,6 +9,9 @@ class SettingsService {
   static const _kAlarmThreshold = 'radar_alarm_threshold';
   static const _kRefreshSeconds = 'radar_refresh_seconds';
   static const _kSelectedCity = 'radar_selected_city';
+  static const _kUseGpsLocation = 'radar_use_gps_location';
+  static const _kGpsLat = 'radar_gps_lat';
+  static const _kGpsLon = 'radar_gps_lon';
   static const _kSoundEnabled = 'radar_sound_enabled';
   static const _kVibrationEnabled = 'radar_vibration_enabled';
   static const _kShowFaultLines = 'radar_show_fault_lines';
@@ -27,6 +30,9 @@ class SettingsService {
         alarmThreshold: prefs.getDouble(_kAlarmThreshold) ?? 4.5,
         refreshSeconds: prefs.getInt(_kRefreshSeconds) ?? 15,
         selectedCityName: prefs.getString(_kSelectedCity) ?? 'İstanbul',
+        useGpsLocation: prefs.getBool(_kUseGpsLocation) ?? true,
+        gpsLat: prefs.getDouble(_kGpsLat),
+        gpsLon: prefs.getDouble(_kGpsLon),
         soundEnabled: prefs.getBool(_kSoundEnabled) ?? true,
         vibrationEnabled: prefs.getBool(_kVibrationEnabled) ?? true,
         showFaultLines: prefs.getBool(_kShowFaultLines) ?? true,
@@ -50,6 +56,15 @@ class SettingsService {
         prefs.setDouble(_kAlarmThreshold, settings.alarmThreshold),
         prefs.setInt(_kRefreshSeconds, settings.refreshSeconds),
         prefs.setString(_kSelectedCity, settings.selectedCityName),
+        prefs.setBool(_kUseGpsLocation, settings.useGpsLocation),
+        if (settings.gpsLat != null)
+          prefs.setDouble(_kGpsLat, settings.gpsLat!)
+        else
+          prefs.remove(_kGpsLat),
+        if (settings.gpsLon != null)
+          prefs.setDouble(_kGpsLon, settings.gpsLon!)
+        else
+          prefs.remove(_kGpsLon),
         prefs.setBool(_kSoundEnabled, settings.soundEnabled),
         prefs.setBool(_kVibrationEnabled, settings.vibrationEnabled),
         prefs.setBool(_kShowFaultLines, settings.showFaultLines),

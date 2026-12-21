@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/app_settings.dart';
 import '../models/earthquake.dart';
+import '../models/turkish_cities.dart';
 import '../services/alarm_service.dart';
 import '../services/earthquake_service.dart';
 import '../services/native_monitor_service.dart';
@@ -104,6 +105,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refreshNativeStatus();
+      if (_settings.useGpsLocation && !_settings.hasLiveGps) {
+        _refreshGpsLocation(centerMap: false);
+      }
     }
   }
 
@@ -134,6 +138,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     await _nativeMonitor.requestNotificationPermission();
     await _nativeMonitor.syncConfig(loaded);
     await _refreshNativeStatus();
+    if (loaded.useGpsLocation) {
+      await _refreshGpsLocation(centerMap: true);
+    }
     await _refreshData();
     _restartPollingTimer();
   }
@@ -144,6 +151,50 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     setState(() {
       _monitorStatus = status;
     });
+  }
+
+  Future<void> _refreshGpsLocation({
+    bool centerMap = false,
+    bool askPermission = false,
+  }) async {
+    if (askPermission) {
+      await _nativeMonitor.requestLocationPermission();
+      await _refreshNativeStatus();
+    }
+    final fix = await _nativeMonitor.getCurrentLocation();
+    if (!mounted) return;
+
+    if (fix != null) {
+      final nearest = TurkishCities.findNearest(fix.latitude, fix.longitude);
+      final updated = _settings.copyWith(
+        useGpsLocation: true,
+        selectedCityName: nearest.name,
+        gpsLat: fix.latitude,
+        gpsLon: fix.longitude,
+      );
+      setState(() {
+        _settings = updated;
+        if (centerMap) _focusedEarthquake = null;
+      });
+      await _settingsService.save(updated);
+      await _nativeMonitor.syncConfig(updated);
+      await _refreshNativeStatus();
+      if (centerMap) {
+        try {
+          _mapController.move(LatLng(fix.latitude, fix.longitude), 16.0);
+        } catch (_) {}
+      }
+    } else if (centerMap) {
+      final lat = _settings.effectiveLatitude;
+      final lon = _settings.effectiveLongitude;
+      try {
+        _mapController.move(LatLng(lat, lon), _settings.hasLiveGps ? 16.0 : 12.0);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _focusMyLocationOnMap() async {
+    await _refreshGpsLocation(centerMap: true, askPermission: true);
   }
 
   void _restartPollingTimer() {
@@ -226,8 +277,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   bool _shouldTriggerAlarm(Earthquake eq) {
     if (eq.magnitude < _settings.alarmThreshold) return false;
     if (_settings.onlyNearCityAlarm) {
-      final city = _settings.selectedCity;
-      final distance = eq.distanceKmTo(city.latitude, city.longitude);
+      final distance = eq.distanceKmTo(
+        _settings.effectiveLatitude,
+        _settings.effectiveLongitude,
+      );
       return distance <= _settings.alarmRadiusKm;
     }
     return true;
@@ -257,7 +310,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     final filtered = _filteredEarthquakes;
     final list = filtered.isNotEmpty ? filtered : _allEarthquakes;
     final city = _settings.selectedCity;
-    final target = focus ?? _focusedEarthquake;
+    final target = focus;
 
     final payloadJson = json.encode({
       'earthquakes': list
@@ -275,10 +328,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           .toList(),
       'city': {
         'name': city.name,
-        'lat': city.latitude,
-        'lon': city.longitude,
+        'lat': _settings.effectiveLatitude,
+        'lon': _settings.effectiveLongitude,
+        'isGps': _settings.hasLiveGps,
       },
       'focusedId': target?.id,
+      'focusMode': target != null ? 'earthquake' : 'gps',
       'showFaultLines': _settings.showFaultLines,
       'alarmThreshold': _settings.alarmThreshold,
     });
@@ -291,7 +346,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         builder: (_) => FullScreenMapScreen(
           earthquakes: list,
           selectedCity: city,
-          initialFocus: target,
+          initialFocus: target ?? _focusedEarthquake,
           initialStyle: _mapStyle,
           showFaultLines: _settings.showFaultLines,
           alarmThreshold: _settings.alarmThreshold,
@@ -545,6 +600,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               await _nativeMonitor.requestIgnoreBatteryOptimizations();
               await _refreshNativeStatus();
             },
+            onRequestLocationPermission: () async {
+              await _refreshGpsLocation(centerMap: false, askPermission: true);
+            },
           ),
           SettingsTab(
             settings: _settings,
@@ -559,6 +617,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             onRequestBatteryExemption: () async {
               await _nativeMonitor.requestIgnoreBatteryOptimizations();
               await _refreshNativeStatus();
+            },
+            onRefreshGpsLocation: () async {
+              await _refreshGpsLocation(centerMap: true, askPermission: true);
             },
           ),
         ],
@@ -599,7 +660,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             CircularProgressIndicator(color: RadarColors.liveGreen),
             SizedBox(height: 16),
             Text(
-              'KUŞ BAKIŞI SİSMİK HARİTA YÜKLENİYOR...',
+              'ULTRA-HD SİSMİK HARİTA YÜKLENİYOR...',
               style: TextStyle(
                 color: RadarColors.liveGreen,
                 letterSpacing: 1.6,
@@ -626,6 +687,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               mapController: _mapController,
               earthquakes: filtered,
               selectedCity: selectedCity,
+              userLat: _settings.hasLiveGps ? _settings.gpsLat : null,
+              userLon: _settings.hasLiveGps ? _settings.gpsLon : null,
+              isGpsActive: _settings.hasLiveGps,
               focusedEarthquake: _focusedEarthquake,
               animationValue: _radarController.value,
               mapStyle: _mapStyle,
@@ -640,6 +704,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               },
               onOpenFullScreen: () => _openFullScreenLandscapeMap(),
               onResetTurkeyView: _resetTurkeyMapView,
+              onFocusMyLocation: _focusMyLocationOnMap,
               onFocusLatest: filtered.isNotEmpty
                   ? () => _focusEarthquakeOnMap(filtered.first)
                   : null,
@@ -649,6 +714,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   context,
                   earthquake: eq,
                   selectedCity: selectedCity,
+                  userLat: _settings.effectiveLatitude,
+                  userLon: _settings.effectiveLongitude,
+                  locationLabel: _settings.effectiveLocationLabel,
                   onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
                 );
               },
@@ -864,7 +932,11 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     final isAlertLevel = eq.magnitude >= _settings.alarmThreshold;
     final isFocused = _focusedEarthquake?.id == eq.id;
     final city = _settings.selectedCity;
-    final distanceKm = eq.distanceKmTo(city.latitude, city.longitude);
+    final distanceKm = eq.distanceKmTo(
+      _settings.effectiveLatitude,
+      _settings.effectiveLongitude,
+    );
+    final locLabel = _settings.hasLiveGps ? 'Konumunuz' : city.name;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -893,6 +965,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               context,
               earthquake: eq,
               selectedCity: city,
+              userLat: _settings.effectiveLatitude,
+              userLon: _settings.effectiveLongitude,
+              locationLabel: _settings.effectiveLocationLabel,
               onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
             );
           },
@@ -936,7 +1011,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                       const SizedBox(height: 3),
                       Text(
                         'Derinlik: ${eq.depthKm.toStringAsFixed(1)} km  •  '
-                        '${city.name}: ${distanceKm.round()} km',
+                        '$locLabel: ${distanceKm.round()} km',
                         style: const TextStyle(
                           color: RadarColors.textSecondary,
                           fontSize: 11.5,

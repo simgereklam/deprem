@@ -1,9 +1,14 @@
 package com.simgereklam.deprem_uyari_sistemi
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.location.Location
+import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -15,11 +20,13 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 
 /**
- * Yatay tam ekran 60 FPS GPU donanım hızlandırmalı 3D WebGL (MapLibre GL) deprem haritası.
+ * Yatay tam ekran 60 FPS GPU donanım hızlandırmalı 3D Ultra-HD Harita (MapLibre GL).
+ * - Google HD Uydu/Hibrit (zoom 20, binalar & sokaklar kristal netlikte), 3D binalar ve 3D dağlar.
+ * - Yerel Android GPS konumu ve canlı yer/sokak arama desteği.
  * - Üst ekranda hiçbir buton yoktur; tüm kontroller alttadır ve dokununca açılır.
- * - Yakınlaştıkça gerçek 3D binalar, sokaklar, 3D dağ yükseltileri ve uydu görüntüsü görünür.
  */
 class Map3DActivity : Activity() {
 
@@ -77,9 +84,40 @@ class Map3DActivity : Activity() {
         wv.loadUrl(MAP_ASSET_URL)
     }
 
+    @SuppressLint("MissingPermission")
+    private fun getFreshGpsJson(): String {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return ""
+
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return ""
+        var best: Location? = null
+        for (provider in listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        )) {
+            try {
+                val loc = lm.getLastKnownLocation(provider) ?: continue
+                if (best == null || loc.time > best.time) best = loc
+            } catch (_: Exception) {
+            }
+        }
+        val found = best ?: return ""
+        return JSONObject()
+            .put("lat", found.latitude)
+            .put("lon", found.longitude)
+            .put("accuracy", found.accuracy.toDouble())
+            .toString()
+    }
+
     inner class MapBridge {
         @JavascriptInterface
         fun getInitialPayload(): String = initialPayloadJson
+
+        @JavascriptInterface
+        fun getLiveGpsLocation(): String = getFreshGpsJson()
 
         @JavascriptInterface
         fun closeMap() {

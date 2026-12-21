@@ -15,6 +15,7 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onTestNativeAlarm;
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onRequestBatteryExemption;
+  final VoidCallback onRefreshGpsLocation;
 
   const SettingsTab({
     super.key,
@@ -25,6 +26,7 @@ class SettingsTab extends StatelessWidget {
     required this.onTestNativeAlarm,
     required this.onRequestNotificationPermission,
     required this.onRequestBatteryExemption,
+    required this.onRefreshGpsLocation,
   });
 
   Future<void> _pickCity(BuildContext context) async {
@@ -217,6 +219,46 @@ class SettingsTab extends StatelessWidget {
         _card(
           child: Column(
             children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Otomatik Canlı GPS Konumu'),
+                subtitle: Text(
+                  settings.hasLiveGps
+                      ? 'Aktif GPS: ${settings.gpsLat!.toStringAsFixed(4)}°K, ${settings.gpsLon!.toStringAsFixed(4)}°D'
+                      : 'Haritayı ve deprem uzaklıklarını gerçek konumunuza göre gösterir',
+                  style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.useGpsLocation,
+                onChanged: (v) {
+                  onChanged(settings.copyWith(useGpsLocation: v));
+                  if (v) onRefreshGpsLocation();
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  monitorStatus.hasLocationPermission
+                      ? Icons.gps_fixed_rounded
+                      : Icons.gps_off_rounded,
+                  color: monitorStatus.hasLocationPermission
+                      ? RadarColors.infoCyan
+                      : RadarColors.warningAmber,
+                ),
+                title: const Text('Konum (GPS) Durumu'),
+                subtitle: Text(
+                  monitorStatus.hasLocationPermission
+                      ? 'GPS izni verildi • En yakın il otomatik seçilir'
+                      : 'Konuma göre harita için GPS izni verin',
+                  style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                trailing: TextButton(
+                  onPressed: onRefreshGpsLocation,
+                  child: Text(
+                    monitorStatus.hasLocationPermission ? 'Güncelle' : 'İzin Ver',
+                  ),
+                ),
+              ),
+              const Divider(color: RadarColors.border),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.location_city, color: RadarColors.liveGreen),

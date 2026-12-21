@@ -9,8 +9,13 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -20,18 +25,20 @@ import io.flutter.plugin.common.MethodChannel
 import kotlin.math.sqrt
 
 /**
- * Flutter arayüzü ile 7/24 yerel Android Deprem İzleme Servisi ve Donanım Sismografı köprüsü.
+ * Flutter arayüzü ile 7/24 Android Deprem İzleme Servisi, Gerçek GPS Konumu,
+ * 3D Canlı Harita ve Donanım Sismografı köprüsü.
  */
 class MainActivity : FlutterActivity() {
 
     companion object {
         private const val MONITOR_CHANNEL = "com.simgereklam.deprem/monitor"
         private const val SEISMOGRAPH_CHANNEL = "com.simgereklam.deprem/seismograph"
-        private const val REQ_POST_NOTIFICATIONS = 5001
+        private const val REQ_PERMISSIONS = 5001
     }
 
     private var sensorStreamListener: SensorEventListener? = null
     private var sensorManager: SensorManager? = null
+    private var pendingLocationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -45,7 +52,7 @@ class MainActivity : FlutterActivity() {
                             Context.MODE_PRIVATE
                         )
                         val backgroundEnabled = call.argument<Boolean>("backgroundEnabled") ?: true
-                        val editor = prefs.edit()
+                        prefs.edit()
                             .putBoolean("backgroundEnabled", backgroundEnabled)
                             .putString("provider", call.argument<String>("provider") ?: "kandilli")
                             .putFloat("alarmThreshold", (call.argument<Double>("alarmThreshold") ?: 4.5).toFloat())
@@ -59,7 +66,7 @@ class MainActivity : FlutterActivity() {
                             .putFloat("alarmRadiusKm", (call.argument<Double>("alarmRadiusKm") ?: 300.0).toFloat())
                             .putBoolean("nightGuardEnabled", call.argument<Boolean>("nightGuardEnabled") ?: false)
                             .putFloat("nightGuardThresholdG", (call.argument<Double>("nightGuardThresholdG") ?: 0.30).toFloat())
-                        editor.apply()
+                            .apply()
 
                         val serviceIntent = Intent(this, EarthquakeMonitorService::class.java).apply {
                             action = if (backgroundEnabled) {
@@ -79,31 +86,39 @@ class MainActivity : FlutterActivity() {
                                 startService(serviceIntent)
                             }
                             result.success(true)
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             result.success(false)
                         }
                     }
 
                     "getStatus" -> {
-                        val hasNotif = hasNotificationPermission()
-                        val batteryIgnored = isIgnoringBatteryOptimizations()
                         result.success(
                             mapOf(
                                 "serviceRunning" to EarthquakeMonitorService.isRunning,
-                                "hasNotificationPermission" to hasNotif,
-                                "batteryOptimizationIgnored" to batteryIgnored
+                                "hasNotificationPermission" to hasNotificationPermission(),
+                                "batteryOptimizationIgnored" to isIgnoringBatteryOptimizations(),
+                                "hasLocationPermission" to hasLocationPermission()
                             )
                         )
                     }
 
                     "requestNotificationPermission" -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
-                            requestPermissions(
-                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                REQ_POST_NOTIFICATIONS
-                            )
-                        }
+                        requestRuntimePermissions()
                         result.success(hasNotificationPermission())
+                    }
+
+                    "requestLocationPermission" -> {
+                        requestRuntimePermissions()
+                        result.success(hasLocationPermission())
+                    }
+
+                    "getCurrentLocation" -> {
+                        if (!hasLocationPermission()) {
+                            requestRuntimePermissions()
+                            result.success(null)
+                        } else {
+                            fetchBestLocation(result)
+                        }
                     }
 
                     "requestIgnoreBatteryOptimizations" -> {
@@ -155,7 +170,6 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // Canlı donanım sismograf akışı (EventChannel)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, SEISMOGRAPH_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -166,6 +180,138 @@ class MainActivity : FlutterActivity() {
                     stopSeismographStream()
                 }
             })
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun fetchBestLocation(result: MethodChannel.Result) {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm == null) {
+            result.success(null)
+            return
+        }
+
+        // Önce en güncel son bilinen konumu kontrol et (GPS, Network, Passive)
+        var best: Location? = null
+        val providers = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        )
+        for (provider in providers) {
+            try {
+                val loc = lm.getLastKnownLocation(provider) ?: continue
+                if (best == null || loc.time > best.time) {
+                    best = loc
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // Eğer taze konum varsa (< 5 dk) hemen döndür
+        if (best != null && (System.currentTimeMillis() - best.time) < 300_000L) {
+            result.success(
+                mapOf(
+                    "lat" to best.latitude,
+                    "lon" to best.longitude,
+                    "accuracy" to best.accuracy.toDouble()
+                )
+            )
+            return
+        }
+
+        // Taze konum yoksa tek seferlik canlı GPS/Ağ güncellemesi iste (en fazla 6 sn)
+        val activeProvider = when {
+            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            else -> null
+        }
+
+        if (activeProvider == null) {
+            if (best != null) {
+                result.success(mapOf("lat" to best.latitude, "lon" to best.longitude, "accuracy" to best.accuracy.toDouble()))
+            } else {
+                result.success(null)
+            }
+            return
+        }
+
+        pendingLocationResult = result
+        var delivered = false
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (delivered) return
+                delivered = true
+                try {
+                    lm.removeUpdates(this)
+                } catch (_: Exception) {
+                }
+                pendingLocationResult = null
+                result.success(
+                    mapOf(
+                        "lat" to location.latitude,
+                        "lon" to location.longitude,
+                        "accuracy" to location.accuracy.toDouble()
+                    )
+                )
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+        }
+
+        try {
+            lm.requestLocationUpdates(activeProvider, 0L, 0f, listener, Looper.getMainLooper())
+            window.decorView.postDelayed({
+                if (!delivered) {
+                    delivered = true
+                    try {
+                        lm.removeUpdates(listener)
+                    } catch (_: Exception) {
+                    }
+                    pendingLocationResult = null
+                    if (best != null) {
+                        result.success(
+                            mapOf(
+                                "lat" to best.latitude,
+                                "lon" to best.longitude,
+                                "accuracy" to best.accuracy.toDouble()
+                            )
+                        )
+                    } else {
+                        result.success(null)
+                    }
+                }
+            }, 5000L)
+        } catch (_: Exception) {
+            pendingLocationResult = null
+            result.success(
+                best?.let {
+                    mapOf("lat" to it.latitude, "lon" to it.longitude, "accuracy" to it.accuracy.toDouble())
+                }
+            )
+        }
+    }
+
+    private fun requestRuntimePermissions() {
+        val needed = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (!hasLocationPermission()) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (needed.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(needed.toTypedArray(), REQ_PERMISSIONS)
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun startSeismographStream(events: EventChannel.EventSink?) {

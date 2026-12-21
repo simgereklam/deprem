@@ -8,12 +8,18 @@ import '../theme/radar_theme.dart';
 class EarthquakeDetailSheet extends StatelessWidget {
   final Earthquake earthquake;
   final TurkishCity selectedCity;
+  final double? userLat;
+  final double? userLon;
+  final String? locationLabel;
   final VoidCallback? onShowOnFullMap;
 
   const EarthquakeDetailSheet({
     super.key,
     required this.earthquake,
     required this.selectedCity,
+    this.userLat,
+    this.userLon,
+    this.locationLabel,
     this.onShowOnFullMap,
   });
 
@@ -21,6 +27,9 @@ class EarthquakeDetailSheet extends StatelessWidget {
     BuildContext context, {
     required Earthquake earthquake,
     required TurkishCity selectedCity,
+    double? userLat,
+    double? userLon,
+    String? locationLabel,
     VoidCallback? onShowOnFullMap,
   }) {
     return showModalBottomSheet<void>(
@@ -34,6 +43,9 @@ class EarthquakeDetailSheet extends StatelessWidget {
       builder: (_) => EarthquakeDetailSheet(
         earthquake: earthquake,
         selectedCity: selectedCity,
+        userLat: userLat,
+        userLon: userLon,
+        locationLabel: locationLabel,
         onShowOnFullMap: onShowOnFullMap,
       ),
     );
@@ -43,11 +55,12 @@ class EarthquakeDetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = RadarColors.forMagnitude(earthquake.magnitude);
     final distanceKm = earthquake.distanceKmTo(
-      selectedCity.latitude,
-      selectedCity.longitude,
+      userLat ?? selectedCity.latitude,
+      userLon ?? selectedCity.longitude,
     );
     final pWaveSec = earthquake.estimatedPWaveSeconds(distanceKm);
     final sWaveSec = earthquake.estimatedSWaveSeconds(distanceKm);
+    final effectiveLabel = locationLabel ?? selectedCity.name;
 
     return SafeArea(
       child: Padding(
@@ -165,7 +178,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _metricTile(
-                      label: '${selectedCity.name} Uzaklık',
+                      label: '$effectiveLabel Uzaklık',
                       value: '${distanceKm.round()} km',
                       icon: Icons.near_me_outlined,
                     ),

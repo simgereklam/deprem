@@ -8,9 +8,9 @@ import '../theme/radar_theme.dart';
 
 /// Harita katman görünüm seçenekleri.
 enum SeismicMapStyle {
-  satellite('Uydu', Icons.satellite_alt_rounded),
-  dark('Karanlık', Icons.dark_mode_rounded),
-  terrain('Bölge', Icons.map_rounded);
+  satellite('Uydu HD', Icons.satellite_alt_rounded),
+  terrain('Sokak HD', Icons.map_rounded),
+  dark('Karanlık', Icons.dark_mode_rounded);
 
   final String label;
   final IconData icon;
@@ -18,11 +18,14 @@ enum SeismicMapStyle {
   const SeismicMapStyle(this.label, this.icon);
 }
 
-/// Gerçek kuş bakışı uydu, karanlık radar ve bölge/ilçe etiketli Türkiye sismik haritası.
+/// Gerçek Ultra-HD (zoom 20) uydu, sokak ve karanlık radar haritası.
 class SeismicMapView extends StatelessWidget {
   final MapController mapController;
   final List<Earthquake> earthquakes;
   final TurkishCity selectedCity;
+  final double? userLat;
+  final double? userLon;
+  final bool isGpsActive;
   final Earthquake? focusedEarthquake;
   final double animationValue;
   final SeismicMapStyle mapStyle;
@@ -36,10 +39,11 @@ class SeismicMapView extends StatelessWidget {
   final VoidCallback? onOpenFullScreen;
   final VoidCallback? onResetTurkeyView;
   final VoidCallback? onFocusLatest;
+  final VoidCallback? onFocusMyLocation;
 
   static const LatLng turkeyCenter = LatLng(39.05, 35.25);
   static const double turkeyDefaultZoom = 5.45;
-  static const double pinpointZoom = 11.2;
+  static const double pinpointZoom = 15.2;
 
   // Gerçek GPS koordinatlarıyla Türkiye ana aktif fay hatları
   static const List<LatLng> _kafFault = [
@@ -92,6 +96,9 @@ class SeismicMapView extends StatelessWidget {
     required this.mapController,
     required this.earthquakes,
     required this.selectedCity,
+    this.userLat,
+    this.userLon,
+    this.isGpsActive = false,
     this.focusedEarthquake,
     required this.animationValue,
     required this.mapStyle,
@@ -105,7 +112,13 @@ class SeismicMapView extends StatelessWidget {
     this.onOpenFullScreen,
     this.onResetTurkeyView,
     this.onFocusLatest,
+    this.onFocusMyLocation,
   });
+
+  LatLng get _effectiveUserPoint => LatLng(
+        userLat ?? selectedCity.latitude,
+        userLon ?? selectedCity.longitude,
+      );
 
   List<Widget> _buildTileLayers() {
     if (!enableNetworkTiles) return const [];
@@ -113,29 +126,26 @@ class SeismicMapView extends StatelessWidget {
     switch (mapStyle) {
       case SeismicMapStyle.satellite:
         return [
-          // Kuş bakışı gerçek uydu görüntüsü (Esri World Imagery - API anahtarı gerektirmez)
+          // Google Ultra-HD Retina Uydu + Türkçe Sokak & Bina İsimleri (zoom 20, scale=2)
           TileLayer(
             urlTemplate:
-                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                'https://mt{s}.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
+            subdomains: const ['0', '1', '2', '3'],
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            maxNativeZoom: 17,
-            maxZoom: 18,
+            maxNativeZoom: 20,
+            maxZoom: 20,
           ),
-          // Şeffaf yol ağı katmanı
+        ];
+      case SeismicMapStyle.terrain:
+        return [
+          // Google Ultra-HD Retina Sokak, Mahalle & Bina Haritası (zoom 20, scale=2)
           TileLayer(
             urlTemplate:
-                'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+                'https://mt{s}.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
+            subdomains: const ['0', '1', '2', '3'],
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            maxNativeZoom: 17,
-            maxZoom: 18,
-          ),
-          // Şeffaf il, ilçe, bölge ve sınır isimleri katmanı
-          TileLayer(
-            urlTemplate:
-                'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            maxNativeZoom: 17,
-            maxZoom: 18,
+            maxNativeZoom: 20,
+            maxZoom: 20,
           ),
         ];
       case SeismicMapStyle.dark:
@@ -146,23 +156,13 @@ class SeismicMapView extends StatelessWidget {
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
             maxNativeZoom: 16,
-            maxZoom: 18,
+            maxZoom: 19,
           ),
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
             maxNativeZoom: 16,
-            maxZoom: 18,
-          ),
-        ];
-      case SeismicMapStyle.terrain:
-        return [
-          // Detaylı Türkçe il, ilçe, köy ve sokak haritası (OpenStreetMap - API anahtarı gerektirmez)
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            maxNativeZoom: 19,
             maxZoom: 19,
           ),
         ];
@@ -198,15 +198,16 @@ class SeismicMapView extends StatelessWidget {
       }
     }
 
-    // Odaklanan deprem varsa seçili şehirle arasındaki mesafe hattını çiz
+    // Odaklanan deprem varsa kullanıcı konumu/şehir ile arasındaki mesafe hattını çiz
     if (focusedEarthquake != null) {
       lines.add(
         Polyline(
           points: [
-            LatLng(selectedCity.latitude, selectedCity.longitude),
+            _effectiveUserPoint,
             LatLng(focusedEarthquake!.latitude, focusedEarthquake!.longitude),
           ],
-          color: RadarColors.liveGreen.withValues(alpha: 0.85),
+          color: (isGpsActive ? RadarColors.infoCyan : RadarColors.liveGreen)
+              .withValues(alpha: 0.85),
           strokeWidth: 2.2,
           pattern: const StrokePattern.dotted(spacingFactor: 2.2),
         ),
@@ -249,13 +250,15 @@ class SeismicMapView extends StatelessWidget {
 
   List<Marker> _buildMarkers() {
     final markers = <Marker>[];
+    final locColor = isGpsActive ? RadarColors.infoCyan : RadarColors.liveGreen;
+    final locLabel = isGpsActive ? 'Konumum' : selectedCity.name;
 
-    // Kullanıcının referans şehir işareti
+    // Kullanıcının canlı GPS veya referans şehir işareti
     markers.add(
       Marker(
-        point: LatLng(selectedCity.latitude, selectedCity.longitude),
-        width: 94,
-        height: 36,
+        point: _effectiveUserPoint,
+        width: 112,
+        height: 40,
         alignment: Alignment.center,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -263,28 +266,35 @@ class SeismicMapView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: RadarColors.background.withValues(alpha: 0.86),
+                color: RadarColors.background.withValues(alpha: 0.9),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: RadarColors.liveGreen, width: 1.2),
+                border: Border.all(color: locColor, width: 1.3),
               ),
               child: Text(
-                selectedCity.name,
+                locLabel,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 9.5,
                   fontWeight: FontWeight.w800,
-                  color: RadarColors.liveGreen,
+                  color: locColor,
                 ),
               ),
             ),
             const SizedBox(height: 2),
             Container(
-              width: 10,
-              height: 10,
+              width: 12,
+              height: 12,
               decoration: BoxDecoration(
-                color: RadarColors.liveGreen,
+                color: locColor,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.8),
+                border: Border.all(color: Colors.white, width: 2.0),
+                boxShadow: [
+                  BoxShadow(
+                    color: locColor.withValues(alpha: 0.8),
+                    blurRadius: 8,
+                    spreadRadius: 1,
+                  ),
+                ],
               ),
             ),
           ],
@@ -382,7 +392,7 @@ class SeismicMapView extends StatelessWidget {
   void _zoomBy(double delta) {
     try {
       final cam = mapController.camera;
-      final nextZoom = (cam.zoom + delta).clamp(4.5, 17.0);
+      final nextZoom = (cam.zoom + delta).clamp(4.5, 20.0);
       mapController.move(cam.center, nextZoom);
     } catch (_) {}
   }
@@ -391,8 +401,14 @@ class SeismicMapView extends StatelessWidget {
   Widget build(BuildContext context) {
     final initialCenter = focusedEarthquake != null
         ? LatLng(focusedEarthquake!.latitude, focusedEarthquake!.longitude)
-        : turkeyCenter;
-    final initialZoom = focusedEarthquake != null ? pinpointZoom : turkeyDefaultZoom;
+        : isGpsActive
+            ? _effectiveUserPoint
+            : turkeyCenter;
+    final initialZoom = focusedEarthquake != null
+        ? pinpointZoom
+        : isGpsActive
+            ? 15.8
+            : turkeyDefaultZoom;
 
     final mapContent = Stack(
       children: [
@@ -402,7 +418,7 @@ class SeismicMapView extends StatelessWidget {
             initialCenter: initialCenter,
             initialZoom: initialZoom,
             minZoom: 4.5,
-            maxZoom: 17.5,
+            maxZoom: 20.0,
             backgroundColor: const Color(0xFF070C15),
           ),
           children: [
@@ -431,6 +447,16 @@ class SeismicMapView extends StatelessWidget {
                       active: true,
                       activeColor: RadarColors.liveGreen,
                       onTap: onOpenFullScreen!,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  if (onFocusMyLocation != null) ...[
+                    _mapChipButton(
+                      icon: Icons.gps_fixed_rounded,
+                      label: 'Konumum',
+                      active: isGpsActive,
+                      activeColor: RadarColors.infoCyan,
+                      onTap: onFocusMyLocation!,
                     ),
                     const SizedBox(width: 6),
                   ],
@@ -476,9 +502,9 @@ class SeismicMapView extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                   ],
-                  _circleControl(Icons.add, 'Yakınlaştır', () => _zoomBy(1.4)),
+                  _circleControl(Icons.add, 'Yakınlaştır', () => _zoomBy(1.5)),
                   const SizedBox(width: 5),
-                  _circleControl(Icons.remove, 'Uzaklaştır', () => _zoomBy(-1.4)),
+                  _circleControl(Icons.remove, 'Uzaklaştır', () => _zoomBy(-1.5)),
                 ],
               ),
             ),

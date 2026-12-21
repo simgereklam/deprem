@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Türkiye'nin 81 iline ait koordinat ve plaka bilgileri.
 class TurkishCity {
   final int plateCode;
@@ -110,6 +112,31 @@ class TurkishCities {
       }
     }
     return defaultCity;
+  }
+
+  static TurkishCity findNearest(double lat, double lon) {
+    var nearest = defaultCity;
+    var bestKm = double.infinity;
+    for (final city in all) {
+      final km = _haversineKm(lat, lon, city.latitude, city.longitude);
+      if (km < bestKm) {
+        bestKm = km;
+        nearest = city;
+      }
+    }
+    return nearest;
+  }
+
+  static double _haversineKm(double lat1, double lon1, double lat2, double lon2) {
+    const r = 6371.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLon = (lon2 - lon1) * math.pi / 180.0;
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
   }
 
   static String _normalizeTr(String value) {

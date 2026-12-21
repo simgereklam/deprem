@@ -20,6 +20,7 @@ class EmergencyToolsTab extends StatelessWidget {
   final ValueChanged<bool> onToggleNightGuard;
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onRequestBatteryExemption;
+  final VoidCallback onRequestLocationPermission;
 
   const EmergencyToolsTab({
     super.key,
@@ -37,6 +38,7 @@ class EmergencyToolsTab extends StatelessWidget {
     required this.onToggleNightGuard,
     required this.onRequestNotificationPermission,
     required this.onRequestBatteryExemption,
+    required this.onRequestLocationPermission,
   });
 
   @override
@@ -105,6 +107,12 @@ class EmergencyToolsTab extends StatelessWidget {
                         avatar: const Icon(Icons.notifications_active, size: 16, color: RadarColors.warningAmber),
                         label: const Text('Bildirim İzni Ver'),
                         onPressed: onRequestNotificationPermission,
+                      ),
+                    if (!monitorStatus.hasLocationPermission)
+                      ActionChip(
+                        avatar: const Icon(Icons.gps_fixed_rounded, size: 16, color: RadarColors.infoCyan),
+                        label: const Text('Konum (GPS) İzni Ver'),
+                        onPressed: onRequestLocationPermission,
                       ),
                     if (!monitorStatus.batteryOptimizationIgnored)
                       ActionChip(
