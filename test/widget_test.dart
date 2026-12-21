@@ -112,13 +112,13 @@ void main() {
     expect(find.text('ANADOLU RADAR'), findsOneWidget);
     expect(find.text('Sındırgı (Balıkesir)'), findsOneWidget);
     expect(find.text('4.1'), findsNWidgets(2));
-    expect(find.text('Yatay Tam Ekran'), findsOneWidget);
+    expect(find.text('3D Canlı Yatay'), findsOneWidget);
 
-    // Deprem kartına dokununca detay sayfası ve yatay tam ekran butonu açılır
+    // Deprem kartına dokununca detay sayfası ve 3D canlı harita butonu açılır
     await tester.tap(find.text('Sındırgı (Balıkesir)'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Tahmini P / S Dalgası'), findsOneWidget);
-    expect(find.text('KUŞ BAKIŞI YATAY TAM EKRANDA GÖSTER'), findsOneWidget);
+    expect(find.text('3D CANLI HARİTADA GÖSTER (BİNA + UYDU)'), findsOneWidget);
     Navigator.of(tester.element(find.text('Tahmini P / S Dalgası'))).pop();
     await tester.pump(const Duration(milliseconds: 300));
 

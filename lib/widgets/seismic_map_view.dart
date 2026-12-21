@@ -413,144 +413,73 @@ class SeismicMapView extends StatelessWidget {
           ],
         ),
 
-        // Sol üst: Kuş bakışı durum etiketi (sadece gömülü görünümde)
+        // Üst ekran %100 temiz — tüm kontroller yalnızca altta!
         if (!isFullScreen)
           Positioned(
-            top: 8,
             left: 8,
-            child: IgnorePointer(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  color: RadarColors.background.withValues(alpha: 0.84),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: RadarColors.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: const BoxDecoration(
-                        color: RadarColors.liveGreen,
-                        shape: BoxShape.circle,
-                      ),
+            right: 8,
+            bottom: 8,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onOpenFullScreen != null) ...[
+                    _mapChipButton(
+                      icon: Icons.view_in_ar_rounded,
+                      label: '3D Canlı Yatay',
+                      active: true,
+                      activeColor: RadarColors.liveGreen,
+                      onTap: onOpenFullScreen!,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      '${mapStyle.label.toUpperCase()} • ${earthquakes.length} KAYIT',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
-                        color: RadarColors.textPrimary,
-                      ),
+                  ],
+                  if (onStyleChanged != null) ...[
+                    _mapChipButton(
+                      icon: mapStyle.icon,
+                      label: mapStyle.label,
+                      active: true,
+                      activeColor: RadarColors.infoCyan,
+                      onTap: () {
+                        final nextIndex =
+                            (SeismicMapStyle.values.indexOf(mapStyle) + 1) %
+                                SeismicMapStyle.values.length;
+                        onStyleChanged!(SeismicMapStyle.values[nextIndex]);
+                      },
                     ),
+                    const SizedBox(width: 6),
                   ],
-                ),
-              ),
-            ),
-          ),
-
-        // Sağ üst: Katman seçici + Fay + Yatay Tam Ekran butonu (gömülü modda)
-        if (!isFullScreen)
-          Positioned(
-            top: 8,
-            right: 8,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (onStyleChanged != null)
-                  _mapChipButton(
-                    icon: mapStyle.icon,
-                    label: mapStyle.label,
-                    active: true,
-                    activeColor: RadarColors.infoCyan,
-                    onTap: () {
-                      final nextIndex =
-                          (SeismicMapStyle.values.indexOf(mapStyle) + 1) %
-                              SeismicMapStyle.values.length;
-                      onStyleChanged!(SeismicMapStyle.values[nextIndex]);
-                    },
-                  ),
-                const SizedBox(width: 5),
-                if (onToggleFaultLines != null)
-                  _mapChipButton(
-                    icon: Icons.timeline,
-                    label: 'Fay',
-                    active: showFaultLines,
-                    activeColor: RadarColors.warningAmber,
-                    onTap: onToggleFaultLines!,
-                  ),
-                const SizedBox(width: 5),
-                if (onOpenFullScreen != null)
-                  _mapChipButton(
-                    icon: Icons.screen_rotation_rounded,
-                    label: 'Yatay Tam Ekran',
-                    active: true,
-                    activeColor: RadarColors.liveGreen,
-                    onTap: onOpenFullScreen!,
-                  ),
-              ],
-            ),
-          ),
-
-        // Sağ alt: Yakınlaştır / Uzaklaştır / Son Deprem / Türkiye
-        Positioned(
-          right: 10,
-          bottom: isFullScreen ? 84 : 10,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _circleControl(Icons.add, 'Yakınlaştır', () => _zoomBy(1.4)),
-              const SizedBox(height: 6),
-              _circleControl(Icons.remove, 'Uzaklaştır', () => _zoomBy(-1.4)),
-              if (onFocusLatest != null && earthquakes.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                _circleControl(
-                  Icons.my_location_rounded,
-                  'Son Depreme Nokta Atışı Git',
-                  onFocusLatest!,
-                  highlightColor: RadarColors.criticalRed,
-                ),
-              ],
-              if (onResetTurkeyView != null) ...[
-                const SizedBox(height: 6),
-                _circleControl(
-                  Icons.public_rounded,
-                  'Tüm Türkiye',
-                  onResetTurkeyView!,
-                ),
-              ],
-            ],
-          ),
-        ),
-
-        // Sol alt: Şiddet renk skalası (gömülü modda)
-        if (!isFullScreen)
-          Positioned(
-            left: 8,
-            bottom: 8,
-            child: IgnorePointer(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: RadarColors.background.withValues(alpha: 0.82),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _legendDot(RadarColors.infoCyan, '<3'),
-                    const SizedBox(width: 7),
-                    _legendDot(RadarColors.warningAmber, '3+'),
-                    const SizedBox(width: 7),
-                    _legendDot(const Color(0xFFFF5A36), '4+'),
-                    const SizedBox(width: 7),
-                    _legendDot(RadarColors.criticalRed, '5+'),
+                  if (onToggleFaultLines != null) ...[
+                    _mapChipButton(
+                      icon: Icons.timeline,
+                      label: 'Fay',
+                      active: showFaultLines,
+                      activeColor: RadarColors.warningAmber,
+                      onTap: onToggleFaultLines!,
+                    ),
+                    const SizedBox(width: 6),
                   ],
-                ),
+                  if (onFocusLatest != null && earthquakes.isNotEmpty) ...[
+                    _circleControl(
+                      Icons.my_location_rounded,
+                      'Son Depreme Odaklan',
+                      onFocusLatest!,
+                      highlightColor: RadarColors.criticalRed,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  if (onResetTurkeyView != null) ...[
+                    _circleControl(
+                      Icons.public_rounded,
+                      'Tüm Türkiye',
+                      onResetTurkeyView!,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  _circleControl(Icons.add, 'Yakınlaştır', () => _zoomBy(1.4)),
+                  const SizedBox(width: 5),
+                  _circleControl(Icons.remove, 'Uzaklaştır', () => _zoomBy(-1.4)),
+                ],
               ),
             ),
           ),
@@ -645,24 +574,6 @@ class SeismicMapView extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _legendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 3),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 9.5, color: RadarColors.textSecondary),
-        ),
-      ],
     );
   }
 }

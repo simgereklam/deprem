@@ -88,6 +88,17 @@ class NativeMonitorService {
     } catch (_) {}
   }
 
+  Future<bool> open3DMap(String payloadJson) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('open3DMap', {
+        'payloadJson': payloadJson,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Stream<double> seismographStream() {
     try {
       return _seismographChannel.receiveBroadcastStream().map((event) {

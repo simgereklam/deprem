@@ -140,9 +140,9 @@ class EarthquakeDetailSheet extends StatelessWidget {
                       Navigator.of(context).pop();
                       onShowOnFullMap!();
                     },
-                    icon: const Icon(Icons.satellite_alt_rounded, size: 20),
+                    icon: const Icon(Icons.view_in_ar_rounded, size: 20),
                     label: const Text(
-                      'KUŞ BAKIŞI YATAY TAM EKRANDA GÖSTER',
+                      '3D CANLI HARİTADA GÖSTER (BİNA + UYDU)',
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
                         letterSpacing: 0.6,

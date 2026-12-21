@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -254,12 +255,43 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   Future<void> _openFullScreenLandscapeMap({Earthquake? focus}) async {
     final filtered = _filteredEarthquakes;
+    final list = filtered.isNotEmpty ? filtered : _allEarthquakes;
+    final city = _settings.selectedCity;
+    final target = focus ?? _focusedEarthquake;
+
+    final payloadJson = json.encode({
+      'earthquakes': list
+          .take(40)
+          .map((e) => {
+                'id': e.id,
+                'title': e.title,
+                'mag': e.magnitude,
+                'depth': e.depthKm,
+                'lat': e.latitude,
+                'lon': e.longitude,
+                'time': e.formattedTime,
+                'provider': e.providerLabel,
+              })
+          .toList(),
+      'city': {
+        'name': city.name,
+        'lat': city.latitude,
+        'lon': city.longitude,
+      },
+      'focusedId': target?.id,
+      'showFaultLines': _settings.showFaultLines,
+      'alarmThreshold': _settings.alarmThreshold,
+    });
+
+    final openedNative3D = await _nativeMonitor.open3DMap(payloadJson);
+    if (openedNative3D || !mounted) return;
+
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => FullScreenMapScreen(
-          earthquakes: filtered.isNotEmpty ? filtered : _allEarthquakes,
-          selectedCity: _settings.selectedCity,
-          initialFocus: focus ?? _focusedEarthquake,
+          earthquakes: list,
+          selectedCity: city,
+          initialFocus: target,
           initialStyle: _mapStyle,
           showFaultLines: _settings.showFaultLines,
           alarmThreshold: _settings.alarmThreshold,

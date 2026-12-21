@@ -138,6 +138,19 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "open3DMap" -> {
+                        val payloadJson = call.argument<String>("payloadJson") ?: "{}"
+                        val intent = Intent(this, Map3DActivity::class.java).apply {
+                            putExtra(Map3DActivity.EXTRA_PAYLOAD_JSON, payloadJson)
+                        }
+                        try {
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }
