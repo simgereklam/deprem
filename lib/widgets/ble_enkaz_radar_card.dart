@@ -8,18 +8,22 @@ class BleEnkazRadarCard extends StatelessWidget {
   final bool isBroadcasting;
   final bool isScanning;
   final bool bluetoothEnabled;
+  final bool geigerEnabled;
   final List<BleSosBeacon> beacons;
   final VoidCallback onToggleBroadcast;
   final VoidCallback onToggleScan;
+  final VoidCallback? onToggleGeiger;
 
   const BleEnkazRadarCard({
     super.key,
     required this.isBroadcasting,
     required this.isScanning,
     required this.bluetoothEnabled,
+    this.geigerEnabled = true,
     required this.beacons,
     required this.onToggleBroadcast,
     required this.onToggleScan,
+    this.onToggleGeiger,
   });
 
   @override
@@ -127,7 +131,26 @@ class BleEnkazRadarCard extends StatelessWidget {
               ],
             ),
             if (isScanning) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              if (onToggleGeiger != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    avatar: Icon(
+                      geigerEnabled ? Icons.graphic_eq_rounded : Icons.volume_off_rounded,
+                      size: 16,
+                      color: geigerEnabled ? RadarColors.liveGreen : RadarColors.textMuted,
+                    ),
+                    label: Text(
+                      geigerEnabled
+                          ? '🔊 Geiger Yakınlık Bipi: AÇIK (Yaklaştıkça hızlanır)'
+                          : '🔇 Geiger Yakınlık Bipi: KAPALI',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: onToggleGeiger,
+                  ),
+                ),
+              const SizedBox(height: 8),
               if (beacons.isEmpty)
                 const Row(
                   children: [

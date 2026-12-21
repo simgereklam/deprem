@@ -187,6 +187,43 @@ class SettingsTab extends StatelessWidget {
                 ),
               ],
               const Divider(color: RadarColors.border),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Akıllı Gece / Gündüz Nöbet Profili'),
+                subtitle: Text(
+                  '${settings.nightStartHour.toString().padLeft(2, '0')}:00 – ${settings.nightEndHour.toString().padLeft(2, '0')}:00 arası eşiği otomatik M ≥ ${settings.nightAlarmThreshold.toStringAsFixed(1)} yapar ve STA/LTA P-Dalgası nöbetini açar',
+                  style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.nightProfileEnabled,
+                onChanged: (v) => onChanged(settings.copyWith(nightProfileEnabled: v)),
+              ),
+              if (settings.nightProfileEnabled) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Gece Otomatik Alarm Eşiği', style: TextStyle(fontSize: 13)),
+                    Text(
+                      'M ≥ ${settings.nightAlarmThreshold.toStringAsFixed(1)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: RadarColors.infoCyan,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  min: 3.5,
+                  max: 5.0,
+                  divisions: 15,
+                  value: settings.nightAlarmThreshold.clamp(3.5, 5.0),
+                  activeColor: RadarColors.infoCyan,
+                  label: settings.nightAlarmThreshold.toStringAsFixed(1),
+                  onChanged: (v) => onChanged(
+                    settings.copyWith(nightAlarmThreshold: double.parse(v.toStringAsFixed(1))),
+                  ),
+                ),
+              ],
+              const Divider(color: RadarColors.border),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(
@@ -339,7 +376,7 @@ class SettingsTab extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
-        _sectionTitle('VERİ KAYNAĞI (3\'LÜ HIZLI ÇEKİRDEK)'),
+        _sectionTitle('VERİ KAYNAĞI (4\'LÜ SÜPER ÇEKİRDEK)'),
         _card(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -350,7 +387,7 @@ class SettingsTab extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               const Text(
-                "3'lü Hızlı mod Kandilli + AFAD + EMSC'yi paralel dinleyip en erken veriyi yakalar.",
+                "4'lü Süper mod Kandilli + AFAD + EMSC (7/24 WebSocket) + USGS'i paralel dinleyip çapraz doğrular.",
                 style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
               ),
               const SizedBox(height: 10),

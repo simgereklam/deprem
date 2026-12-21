@@ -107,17 +107,22 @@ class EarthquakeDetailSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
                           children: [
                             _badge(earthquake.severityLabel, color),
-                            const SizedBox(width: 6),
                             _badge(earthquake.providerLabel, RadarColors.infoCyan),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: _badge(
-                                earthquake.estimatedFeltLabelAt(distanceKm),
-                                RadarColors.warningAmber,
+                            if (earthquake.confirmedCount > 1)
+                              _badge(
+                                '${earthquake.confirmedCount}/4 DOĞRULANDI',
+                                RadarColors.liveGreen,
                               ),
+                            if (earthquake.isTsunamiRisk)
+                              _badge('🌊 TSUNAMİ RİSKİ', RadarColors.criticalRed),
+                            _badge(
+                              earthquake.estimatedFeltLabelAt(distanceKm),
+                              RadarColors.warningAmber,
                             ),
                           ],
                         ),
@@ -143,6 +148,26 @@ class EarthquakeDetailSheet extends StatelessWidget {
                   ),
                 ],
               ),
+              if (earthquake.isTsunamiRisk) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: RadarColors.criticalRed.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: RadarColors.criticalRed),
+                  ),
+                  child: const Text(
+                    '🌊 TSUNAMİ UYARISI: Deniz/kıyı kaynaklı sığ ve büyük deprem! Kıyı şeridinden uzaklaşıp yüksek noktalara çıkın.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: RadarColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
               if (onShowOnFullMap != null) ...[
                 const SizedBox(height: 14),
                 SizedBox(

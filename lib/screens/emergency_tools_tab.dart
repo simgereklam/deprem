@@ -10,19 +10,23 @@ import '../widgets/ble_enkaz_radar_card.dart';
 import '../widgets/fault_risk_card.dart';
 import '../widgets/medical_and_kit_card.dart';
 import '../widgets/seismic_analytics_card.dart';
+import '../widgets/seismic_blackbox_card.dart';
 import '../widgets/seismograph_card.dart';
+import '../widgets/shelter_compass_card.dart';
 
-/// Deprem düdüğü, SOS Mors Flaş, BLE Enkaz Radarı, Risk Karnesi, Tıbbi Kimlik, Çanta ve Sismograf sekmesi.
+/// Deprem düdüğü, SOS Mors Flaş, BLE Enkaz Radarı, Toplanma Pusulası, Sismik Kara Kutu, Risk Karnesi ve Sismograf sekmesi.
 class EmergencyToolsTab extends StatefulWidget {
   final bool isWhistlePlaying;
   final bool isSosFlashActive;
   final bool isBleBroadcasting;
   final bool isBleScanning;
+  final bool geigerBeepEnabled;
   final List<BleSosBeacon> bleBeacons;
   final VoidCallback onToggleWhistle;
   final VoidCallback onToggleSosFlash;
   final VoidCallback onToggleBleBroadcast;
   final VoidCallback onToggleBleScan;
+  final VoidCallback onToggleGeigerBeep;
   final VoidCallback onTestAlarm;
   final VoidCallback onTestNativeAlarm;
   final VoidCallback onStopNativeAlarm;
@@ -34,6 +38,13 @@ class EmergencyToolsTab extends StatefulWidget {
   final double currentG;
   final double staLtaRatio;
   final bool isStationary;
+  final double compassHeading;
+  final List<BlackboxEvent> blackboxEvents;
+  final VoidCallback onRefreshBlackbox;
+  final VoidCallback onClearBlackbox;
+  final VoidCallback onOpenSafetyCheckin;
+  final VoidCallback onOpenPostQuakeCoach;
+  final ValueChanged<String> onSpeakText;
   final double effectiveLat;
   final double effectiveLon;
   final String effectiveLocationLabel;
@@ -63,11 +74,13 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.isSosFlashActive,
     required this.isBleBroadcasting,
     required this.isBleScanning,
+    required this.geigerBeepEnabled,
     required this.bleBeacons,
     required this.onToggleWhistle,
     required this.onToggleSosFlash,
     required this.onToggleBleBroadcast,
     required this.onToggleBleScan,
+    required this.onToggleGeigerBeep,
     required this.onTestAlarm,
     required this.onTestNativeAlarm,
     required this.onStopNativeAlarm,
@@ -79,6 +92,13 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.currentG,
     required this.staLtaRatio,
     required this.isStationary,
+    required this.compassHeading,
+    required this.blackboxEvents,
+    required this.onRefreshBlackbox,
+    required this.onClearBlackbox,
+    required this.onOpenSafetyCheckin,
+    required this.onOpenPostQuakeCoach,
+    required this.onSpeakText,
     required this.effectiveLat,
     required this.effectiveLon,
     required this.effectiveLocationLabel,
@@ -266,6 +286,48 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
             ),
           ),
         ),
+        const SizedBox(height: 12),
+
+        // 1B. 30 SN OTOMATİK ENKAZ KONTROLÜ ("İYİ MİSİN?") & SESLİ GÜVENLİK KOÇU
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: RadarColors.warningAmber.withValues(alpha: 0.18),
+                  foregroundColor: RadarColors.warningAmber,
+                  side: const BorderSide(color: RadarColors.warningAmber),
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: widget.onOpenSafetyCheckin,
+                icon: const Icon(Icons.timer_rounded, size: 18),
+                label: const Text(
+                  '30 sn İyi misin?',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: RadarColors.infoCyan.withValues(alpha: 0.16),
+                  foregroundColor: RadarColors.infoCyan,
+                  side: const BorderSide(color: RadarColors.infoCyan),
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: widget.onOpenPostQuakeCoach,
+                icon: const Icon(Icons.record_voice_over_rounded, size: 18),
+                label: const Text(
+                  'Sesli Güvenlik Koçu',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+                ),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 14),
 
         // 2. ENKAZ / KARANLIK SOS MODU (KAMERA FLAŞI MORS + 3150 Hz DÜDÜK + PİL KORUMA)
@@ -387,16 +449,31 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
-        // 2B. İNTERNETSİZ BLUETOOTH BLE ENKAZ RADARI
+        // 2B. İNTERNETSİZ BLUETOOTH BLE ENKAZ RADARI (+ GEİGER YAKINLIK BİPİ)
         BleEnkazRadarCard(
           isBroadcasting: widget.isBleBroadcasting,
           isScanning: widget.isBleScanning,
           bluetoothEnabled: widget.monitorStatus.bluetoothEnabled,
+          geigerEnabled: widget.geigerBeepEnabled,
           beacons: widget.bleBeacons,
           onToggleBroadcast: widget.onToggleBleBroadcast,
           onToggleScan: widget.onToggleBleScan,
+          onToggleGeiger: widget.onToggleGeigerBeep,
         ),
         const SizedBox(height: 14),
+
+        // 2C. İNTERNETSİZ MANYETİK TOPLANMA ALANI PUSULASI + SESLİ YÖNLENDİRME
+        if (widget.nearbyShelters.isNotEmpty) ...[
+          ShelterCompassCard(
+            userLat: widget.effectiveLat,
+            userLon: widget.effectiveLon,
+            headingDegrees: widget.compassHeading,
+            nearestShelter: widget.nearbyShelters.first,
+            onSpeakGuidance: widget.onSpeakText,
+            onOpenRoute: widget.onRouteToShelter,
+          ),
+          const SizedBox(height: 14),
+        ],
 
         // 3. EN YAKIN TOPLANMA ALANLARI & HASTANELER (ÇEVRİMDIŞI ÖNBELLEKLİ)
         Material(
@@ -511,7 +588,7 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
-        // 4. 24 SAATLİK SİSMİK ANALİZ & DEPREM FIRTINASI RADARI
+        // 4. 24 SAATLİK SİSMİK ANALİZ, ÖNCÜ ANOMALİ & OMORİ-UTSU ARTÇI RADARI
         SeismicAnalyticsCard(
           earthquakes: widget.earthquakes,
           familyCities: widget.familyCities,
@@ -559,7 +636,7 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
                           ),
                           const SizedBox(height: 2),
                           const Text(
-                            'Kandilli + AFAD + EMSC WebSocket + STA/LTA P-Dalgası nöbeti aktif.',
+                            'Kandilli + AFAD + USGS + 7/24 EMSC WebSocket + STA/LTA P-Dalgası nöbeti aktif.',
                             style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
                           ),
                         ],
@@ -650,6 +727,14 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
           nightGuardEnabled: widget.nightGuardEnabled,
           thresholdG: widget.nightGuardThresholdG,
           onToggleNightGuard: widget.onToggleNightGuard,
+        ),
+        const SizedBox(height: 14),
+
+        // 6B. SİSMİK KARA KUTU (PGA İVME KAYDI)
+        SeismicBlackboxCard(
+          events: widget.blackboxEvents,
+          onRefresh: widget.onRefreshBlackbox,
+          onClear: widget.onClearBlackbox,
         ),
         const SizedBox(height: 16),
 

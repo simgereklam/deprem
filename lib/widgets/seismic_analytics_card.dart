@@ -5,7 +5,8 @@ import '../models/earthquake.dart';
 import '../models/turkish_cities.dart';
 import '../theme/radar_theme.dart';
 
-/// Son 24 saatlik sismik aktivite grafiği, deprem fırtınası algılayıcısı ve aile şehirleri özeti.
+/// Son 24 saatlik sismik aktivite grafiği, Bilimsel Öncü Aktivite / Anomali Radarı,
+/// Omori-Utsu Artçı Olasılık Bandı ve Aile Şehirleri özeti.
 class SeismicAnalyticsCard extends StatelessWidget {
   final List<Earthquake> earthquakes;
   final List<TurkishCity> familyCities;
@@ -22,8 +23,10 @@ class SeismicAnalyticsCard extends StatelessWidget {
     final recent24h = earthquakes
         .where((e) => nowUtc.difference(e.dateTime.toUtc()).inHours <= 24)
         .toList();
+    final recent72h = earthquakes
+        .where((e) => nowUtc.difference(e.dateTime.toUtc()).inHours <= 72)
+        .toList();
 
-    // 24 saatlik saat dilimi kovaları (en eskiden en yeniye)
     final hourlyCounts = List<int>.filled(24, 0);
     final hourlyMaxMag = List<double>.filled(24, 0.0);
     double maxMag24 = 0.0;
@@ -40,19 +43,33 @@ class SeismicAnalyticsCard extends StatelessWidget {
       if (eq.magnitude >= 4.0) m4PlusCount++;
     }
 
-    // Deprem fırtınası / kümeleşme tespiti (50 km içinde 4+ sarsıntı)
+    // 1. Bilimsel Öncü Aktivite / Deprem Fırtınası Anomalisi (50 km içinde 4+ sarsıntı)
     String? swarmRegion;
     int swarmCount = 0;
+    double swarmMaxMag = 0.0;
     for (final eq in recent24h) {
       var cluster = 0;
+      var localMax = eq.magnitude;
       for (final other in recent24h) {
         if (eq.distanceKmTo(other.latitude, other.longitude) <= 50.0) {
           cluster++;
+          if (other.magnitude > localMax) localMax = other.magnitude;
         }
       }
       if (cluster >= 4 && cluster > swarmCount) {
         swarmCount = cluster;
         swarmRegion = eq.title;
+        swarmMaxMag = localMax;
+      }
+    }
+
+    // 2. Omori-Utsu Artçı Olasılık Radarı (son 72 saatte M >= 5.0 ana şok varsa)
+    Earthquake? recentMainshock;
+    for (final eq in recent72h) {
+      if (eq.magnitude >= 5.0) {
+        if (recentMainshock == null || eq.magnitude > recentMainshock.magnitude) {
+          recentMainshock = eq;
+        }
       }
     }
 
@@ -74,7 +91,7 @@ class SeismicAnalyticsCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    '24 Saatlik Sismik Analiz & Artçı Radarı',
+                    '24 Saatlik Sismik Analiz & Öncü/Artçı Radarı',
                     style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w800,
@@ -102,7 +119,6 @@ class SeismicAnalyticsCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // 3 özet istatistik kutusu
             Row(
               children: [
                 Expanded(
@@ -123,8 +139,8 @@ class SeismicAnalyticsCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _statBox(
-                    'Kümeleşme',
-                    swarmCount >= 4 ? '$swarmCount Sarsıntı' : 'Normal',
+                    'Anomali',
+                    swarmCount >= 4 ? 'ARTIŞ ($swarmCount)' : 'Normal',
                     swarmCount >= 4 ? RadarColors.warningAmber : RadarColors.liveGreen,
                   ),
                 ),
@@ -132,7 +148,6 @@ class SeismicAnalyticsCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // 24 saatlik aktivite çubuk grafiği
             Container(
               height: 68,
               width: double.infinity,
@@ -159,23 +174,54 @@ class SeismicAnalyticsCard extends StatelessWidget {
               ],
             ),
 
+            // Omori-Utsu Artçı Olasılık Bandı
+            if (recentMainshock != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                decoration: BoxDecoration(
+                  color: RadarColors.criticalRed.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: RadarColors.criticalRed.withValues(alpha: 0.65)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, color: RadarColors.criticalRed, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Omori Artçı Riski YÜKSEK: ${recentMainshock.title} (M ${recentMainshock.magnitude.toStringAsFixed(1)}) sonrası önümüzdeki 24–72 saatte M ${(recentMainshock.magnitude - 1.2).toStringAsFixed(1)}+ artçılar görülebilir. Hasarlı yapılara girmeyin!',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: RadarColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            // Bilimsel Öncü Aktivite / Hareketlilik Anomali Uyarısı
             if (swarmRegion != null) ...[
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                 decoration: BoxDecoration(
                   color: RadarColors.warningAmber.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: RadarColors.warningAmber.withValues(alpha: 0.55)),
+                  border: Border.all(color: RadarColors.warningAmber.withValues(alpha: 0.6)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.bolt_rounded, color: RadarColors.warningAmber, size: 18),
+                    const Icon(Icons.bolt_rounded, color: RadarColors.warningAmber, size: 19),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Artçı / Deprem Fırtınası: $swarmRegion çevresinde son 24 saatte $swarmCount sarsıntı kümelendi.',
+                        'Sismik Hareketlilik Anomalisi (Tedbir Uyarısı): $swarmRegion çevresinde son 24 saatte $swarmCount sarsıntı (en büyük M ${swarmMaxMag.toStringAsFixed(1)}) kümelendi. Kesin tahmin değildir; gece P-dalgası nöbetini açık tutun.',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,

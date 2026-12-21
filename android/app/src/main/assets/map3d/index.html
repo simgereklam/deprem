@@ -692,7 +692,7 @@
 </head>
 <body>
   <div id="map"></div>
-  <div id="loading-badge">ULTRA-HD 3D SİSMİK HARİTA v4.0 YÜKLENİYOR...</div>
+  <div id="loading-badge">ULTRA-HD 3D SİSMİK HARİTA v6.0 YÜKLENİYOR...</div>
 
   <!-- YALNIZCA ALTTA KONTROL, ARAMA, P/S DALGA VE TOPLANMA ALANI PANELİ (ÜST %100 TEMİZ!) -->
   <div id="bottom-container">
@@ -745,6 +745,7 @@
         <button id="btn-search-toggle" class="ctrl-btn amber" type="button">🔍 Ara</button>
         <button id="btn-my-location" class="ctrl-btn cyan active" type="button">📍 Konumum</button>
         <button id="btn-shelters" class="ctrl-btn active" type="button">🏥 Toplanma & Rota</button>
+        <button id="btn-timelapse" class="ctrl-btn cyan" type="button">▶ Zaman Akışı</button>
         <button id="btn-mmi" class="ctrl-btn red active" type="button">🔥 Şiddet (MMI)</button>
         <button id="btn-mode-sat" class="ctrl-btn active" type="button">🛰️ Uydu HD</button>
         <button id="btn-mode-street" class="ctrl-btn" type="button">🗺️ Sokak HD</button>
@@ -1957,6 +1958,72 @@
         }
       }
 
+      // ==================== SİSMİK ZAMAN MAKİNESİ (KRONOLOJİK AKIŞ) ====================
+      let timelapseTimer = null;
+      let timelapseActive = false;
+      let timelapseList = [];
+      let timelapseIndex = 0;
+
+      function stopTimelapse(silent) {
+        if (timelapseTimer) {
+          clearInterval(timelapseTimer);
+          timelapseTimer = null;
+        }
+        const wasActive = timelapseActive;
+        timelapseActive = false;
+        const btn = document.getElementById('btn-timelapse');
+        if (btn) {
+          btn.classList.remove('active');
+          btn.textContent = '▶ Zaman Akışı';
+        }
+        if (wasActive && !waveActive) {
+          waveBannerEl.classList.add('hidden');
+        }
+        if (wasActive && !silent) {
+          showToast('⏹ Sismik Zaman Makinesi durduruldu');
+        }
+      }
+
+      function stepTimelapse() {
+        if (!timelapseActive || timelapseList.length === 0) {
+          stopTimelapse(true);
+          return;
+        }
+        if (timelapseIndex >= timelapseList.length) {
+          stopTimelapse(true);
+          showToast('✅ Sismik Zaman Akışı tamamlandı (' + timelapseList.length + ' deprem)');
+          return;
+        }
+        const eq = timelapseList[timelapseIndex];
+        timelapseIndex++;
+        focusEarthquake(eq, 8.6);
+        waveBannerEl.classList.remove('hidden');
+        waveBannerEl.textContent =
+          '⏱ ZAMAN AKIŞI [' + timelapseIndex + '/' + timelapseList.length + '] • ' +
+          eq.time + ' • M ' + Number(eq.mag).toFixed(1) + ' • ' + eq.title + ' (Durdurmak için dokun)';
+      }
+
+      function startTimelapse() {
+        if (earthquakes.length === 0) {
+          showToast('Oynatılacak deprem verisi yok');
+          return;
+        }
+        if (waveActive) stopWaveSimulation();
+        stopTimelapse(true);
+        // En eskiden en yeniye kronolojik oynatma (en fazla son 25 kayıt)
+        timelapseList = earthquakes.slice(0, 25).reverse();
+        timelapseIndex = 0;
+        timelapseActive = true;
+        const btn = document.getElementById('btn-timelapse');
+        if (btn) {
+          btn.classList.add('active');
+          btn.textContent = '⏹ Akışı Durdur';
+        }
+        setDockOpen(false);
+        stepTimelapse();
+        timelapseTimer = setInterval(stepTimelapse, 1350);
+      }
+
       // Ana animasyon döngüsü (Canlı Tur + P/S Şok Dalgası)
       function frameLoop(now) {
         if (isOrbiting && map) {
@@ -1979,9 +2046,16 @@
 
       // ==================== ALT BUTON OLAYLARI ====================
       handleEl.addEventListener('click', function () { setDockOpen(true); });
-      document.getElementById('btn-quick-search').addEventListener('click', function () { setSearchOpen(true); });
-      document.getElementById('btn-quick-gps').addEventListener('click', function () { focusMyLocation(); });
+      document.getElementById('btn-quick-search').addEventListener('click', function () {
+        stopTimelapse(true);
+        setSearchOpen(true);
+      });
+      document.getElementById('btn-quick-gps').addEventListener('click', function () {
+        stopTimelapse(true);
+        focusMyLocation();
+      });
       document.getElementById('btn-quick-shelters').addEventListener('click', function () {
+        stopTimelapse(true);
         showShelters = true;
         document.getElementById('btn-shelters').classList.add('active');
         if (shelters.length === 0) {
@@ -1993,13 +2067,17 @@
       });
       document.getElementById('btn-hide-dock').addEventListener('click', function () { setDockOpen(false); });
       document.getElementById('btn-back').addEventListener('click', function () {
+        stopTimelapse(true);
         if (window.AndroidMapBridge && typeof window.AndroidMapBridge.closeMap === 'function') {
           window.AndroidMapBridge.closeMap();
         } else {
           window.history.back();
         }
       });
-      document.getElementById('btn-search-toggle').addEventListener('click', function () { setSearchOpen(!searchOpen); });
+      document.getElementById('btn-search-toggle').addEventListener('click', function () {
+        stopTimelapse(true);
+        setSearchOpen(!searchOpen);
+      });
       document.getElementById('btn-search-close').addEventListener('click', function () { setSearchOpen(false); });
       document.getElementById('btn-search-go').addEventListener('click', function () { runSearch(searchInputEl.value, true); });
       searchInputEl.addEventListener('input', function () {
@@ -2015,8 +2093,12 @@
         }
       });
 
-      document.getElementById('btn-my-location').addEventListener('click', function () { focusMyLocation(); });
+      document.getElementById('btn-my-location').addEventListener('click', function () {
+        stopTimelapse(true);
+        focusMyLocation();
+      });
       document.getElementById('btn-shelters').addEventListener('click', function () {
+        stopTimelapse(true);
         showShelters = !showShelters;
         this.classList.toggle('active', showShelters);
         if (showShelters) {
@@ -2033,6 +2115,13 @@
           }
         }
       });
+      document.getElementById('btn-timelapse').addEventListener('click', function () {
+        if (timelapseActive) {
+          stopTimelapse(false);
+        } else {
+          startTimelapse();
+        }
+      });
       document.getElementById('btn-mmi').addEventListener('click', function () {
         showMmiRings = !showMmiRings;
         this.classList.toggle('active', showMmiRings);
@@ -2041,6 +2130,7 @@
         }
       });
       document.getElementById('btn-play-wave').addEventListener('click', function () {
+        stopTimelapse(true);
         if (waveActive) {
           stopWaveSimulation();
         } else if (focusedEq) {
@@ -2050,7 +2140,8 @@
         }
       });
       waveBannerEl.addEventListener('click', function () {
-        stopWaveSimulation();
+        if (timelapseActive) stopTimelapse(false);
+        if (waveActive) stopWaveSimulation();
       });
 
       document.getElementById('btn-mode-sat').addEventListener('click', function () {
@@ -2077,6 +2168,7 @@
         map.easeTo({ pitch: is3DTilt ? 55 : 0, duration: 550 });
       });
       document.getElementById('btn-orbit').addEventListener('click', function () {
+        stopTimelapse(true);
         isOrbiting = !isOrbiting;
         this.classList.toggle('active', isOrbiting);
         if (isOrbiting && !is3DTilt) {
@@ -2090,15 +2182,18 @@
         updateFaultVisibility();
       });
       document.getElementById('btn-latest').addEventListener('click', function () {
+        stopTimelapse(true);
         if (earthquakes.length > 0) focusEarthquake(earthquakes[0], 11.8);
       });
       document.getElementById('btn-fly-buildings').addEventListener('click', function () {
+        stopTimelapse(true);
         if (focusedEq) {
           focusEarthquake(focusedEq, 17.8);
           setDockOpen(false);
         }
       });
       document.getElementById('btn-turkey').addEventListener('click', function () {
+        stopTimelapse(true);
         isOrbiting = false;
         document.getElementById('btn-orbit').classList.remove('active');
         map.flyTo({ center: [35.25, 39.05], zoom: 5.9, pitch: is3DTilt ? 42 : 0, bearing: 0, speed: 1.4 });

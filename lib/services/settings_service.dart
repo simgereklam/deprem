@@ -23,6 +23,10 @@ class SettingsService {
   static const _kNightGuardEnabled = 'radar_night_guard_enabled';
   static const _kNightGuardThresholdG = 'radar_night_guard_threshold_g';
   static const _kNightGuardChargingOnly = 'radar_night_guard_charging_only';
+  static const _kNightProfileEnabled = 'radar_night_profile_enabled';
+  static const _kNightStartHour = 'radar_night_start_hour';
+  static const _kNightEndHour = 'radar_night_end_hour';
+  static const _kNightAlarmThreshold = 'radar_night_alarm_threshold';
   static const _kFamilyCities = 'radar_family_cities';
   static const _kEmergencyContacts = 'radar_emergency_contacts';
   static const _kMedicalProfile = 'radar_medical_profile';
@@ -74,6 +78,10 @@ class SettingsService {
         nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? false,
         nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.30,
         nightGuardChargingOnly: prefs.getBool(_kNightGuardChargingOnly) ?? false,
+        nightProfileEnabled: prefs.getBool(_kNightProfileEnabled) ?? true,
+        nightStartHour: prefs.getInt(_kNightStartHour) ?? 23,
+        nightEndHour: prefs.getInt(_kNightEndHour) ?? 7,
+        nightAlarmThreshold: prefs.getDouble(_kNightAlarmThreshold) ?? 3.8,
         familyCityNames: familyCities,
         emergencyContacts: contacts,
         medicalProfile: medical,
@@ -116,6 +124,10 @@ class SettingsService {
         prefs.setBool(_kNightGuardEnabled, settings.nightGuardEnabled),
         prefs.setDouble(_kNightGuardThresholdG, settings.nightGuardThresholdG),
         prefs.setBool(_kNightGuardChargingOnly, settings.nightGuardChargingOnly),
+        prefs.setBool(_kNightProfileEnabled, settings.nightProfileEnabled),
+        prefs.setInt(_kNightStartHour, settings.nightStartHour),
+        prefs.setInt(_kNightEndHour, settings.nightEndHour),
+        prefs.setDouble(_kNightAlarmThreshold, settings.nightAlarmThreshold),
         prefs.setStringList(_kFamilyCities, settings.familyCityNames),
         prefs.setString(_kEmergencyContacts, contactsJson),
         prefs.setString(_kMedicalProfile, medicalJson),

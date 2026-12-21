@@ -15,6 +15,7 @@ class EmergencyAlertScreen extends StatefulWidget {
   final String? familyAlertNote;
   final VoidCallback onSilence;
   final VoidCallback? onSendSafeMessage;
+  final VoidCallback? onOpenSafetyCheckin;
   final bool isTestAlert;
 
   const EmergencyAlertScreen({
@@ -27,6 +28,7 @@ class EmergencyAlertScreen extends StatefulWidget {
     this.familyAlertNote,
     required this.onSilence,
     this.onSendSafeMessage,
+    this.onOpenSafetyCheckin,
     this.isTestAlert = false,
   });
 
@@ -116,6 +118,27 @@ class _EmergencyAlertScreenState extends State<EmergencyAlertScreen>
                             fontWeight: FontWeight.w800,
                             letterSpacing: 1.0,
                             fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    if (widget.earthquake.isTsunamiRisk)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: RadarColors.criticalRed.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: RadarColors.criticalRed, width: 2),
+                        ),
+                        child: const Text(
+                          '🌊 TSUNAMİ RİSKİ! KIYIDAN UZAKLAŞIP DERHAL YÜKSEK KESİMLERE ÇIKIN!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                            letterSpacing: 0.6,
                           ),
                         ),
                       ),
@@ -290,6 +313,33 @@ class _EmergencyAlertScreenState extends State<EmergencyAlertScreen>
                           label: const Text(
                             'AİLEME "GÜVENDEYİM" + KONUM GÖNDER',
                             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+
+                    if (widget.onOpenSafetyCheckin != null) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: RadarColors.warningAmber,
+                            side: const BorderSide(color: RadarColors.warningAmber, width: 1.6),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            widget.onSilence();
+                            Navigator.of(context).pop();
+                            widget.onOpenSafetyCheckin!();
+                          },
+                          icon: const Icon(Icons.health_and_safety_rounded, size: 20),
+                          label: const Text(
+                            'SARSINTI DURDU → İYİ MİSİN? KONTROLÜ',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
                           ),
                         ),
                       ),

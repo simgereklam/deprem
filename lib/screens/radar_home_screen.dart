@@ -19,9 +19,10 @@ import '../widgets/seismic_map_view.dart';
 import 'emergency_alert_screen.dart';
 import 'emergency_tools_tab.dart';
 import 'fullscreen_map_screen.dart';
+import 'safety_checkin_screen.dart';
 import 'settings_tab.dart';
 
-/// Anadolu Deprem Radarı v5.0 ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
+/// Anadolu Deprem Radarı v6.0 Ultimate ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
 class RadarHomeScreen extends StatefulWidget {
   final EarthquakeService? earthquakeService;
   final SettingsService? settingsService;
@@ -64,6 +65,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   NativeMonitorStatus _monitorStatus = const NativeMonitorStatus();
   List<Earthquake> _allEarthquakes = [];
   List<ShelterPoint> _nearbyShelters = [];
+  List<BlackboxEvent> _blackboxEvents = const [];
   bool _isLoadingShelters = false;
   EarthquakeProvider _activeProvider = EarthquakeProvider.allFast;
   List<String> _activeSources = [];
@@ -83,16 +85,20 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   bool _isSosFlashActive = false;
   bool _isBleBroadcasting = false;
   bool _isBleScanning = false;
+  bool _geigerBeepEnabled = true;
   List<BleSosBeacon> _bleBeacons = const [];
   Timer? _blePollTimer;
+  Timer? _geigerTimer;
   bool _alertDialogOpen = false;
 
-  // Canlı STA/LTA donanım sismografı verisi
+  // Canlı STA/LTA donanım sismografı & manyetik pusula verisi
   final List<double> _seismographSamples = List<double>.filled(60, 0.0, growable: true);
   double _currentG = 0.0;
   double _staLtaRatio = 1.0;
   bool _isStationary = false;
+  double _compassHeading = 0.0;
   StreamSubscription<SeismographSample>? _seismographSub;
+  StreamSubscription<double>? _compassSub;
   StreamSubscription<Earthquake>? _wsQuakeSub;
   StreamSubscription<bool>? _wsStatusSub;
 
@@ -120,6 +126,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
     _bootstrap();
     _startSeismographListener();
+    _startCompassListener();
     if (widget.enableNetworkTiles) {
       _startEmscWebSocket();
     }
@@ -129,10 +136,35 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refreshNativeStatus();
+      unawaited(_loadBlackboxEvents());
       if (_settings.useGpsLocation && !_settings.hasLiveGps) {
         _refreshGpsLocation(centerMap: false);
       }
     }
+  }
+
+  void _startCompassListener() {
+    _compassSub = _nativeMonitor.compassStream().listen(
+      (deg) {
+        if (!mounted) return;
+        if ((deg - _compassHeading).abs() >= 1.5) {
+          setState(() => _compassHeading = deg);
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _loadBlackboxEvents() async {
+    final events = await _nativeMonitor.getBlackboxEvents();
+    if (!mounted) return;
+    setState(() => _blackboxEvents = events);
+  }
+
+  Future<void> _clearBlackboxEvents() async {
+    await _nativeMonitor.clearBlackboxEvents();
+    if (!mounted) return;
+    setState(() => _blackboxEvents = const []);
   }
 
   void _startEmscWebSocket() {
@@ -208,6 +240,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     await _refreshData();
     _restartPollingTimer();
     unawaited(_loadShelters(fetchRemote: widget.enableNetworkTiles));
+    unawaited(_loadBlackboxEvents());
   }
 
   Future<void> _refreshNativeStatus() async {
@@ -302,7 +335,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _blePollTimer?.cancel();
+    _geigerTimer?.cancel();
     _seismographSub?.cancel();
+    _compassSub?.cancel();
     _wsQuakeSub?.cancel();
     _wsStatusSub?.cancel();
     _emscWs?.dispose();
@@ -406,7 +441,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   }
 
   bool _shouldTriggerAlarm(Earthquake eq) {
-    if (eq.magnitude < _settings.alarmThreshold) return false;
+    if (eq.magnitude < _settings.effectiveAlarmThreshold) return false;
     if (_settings.onlyNearCityAlarm) {
       final distance = eq.distanceKmTo(
         _settings.effectiveLatitude,
@@ -474,7 +509,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       'focusedId': focus?.id,
       'focusMode': focus != null ? 'earthquake' : 'gps',
       'showFaultLines': _settings.showFaultLines,
-      'alarmThreshold': _settings.alarmThreshold,
+      'alarmThreshold': _settings.effectiveAlarmThreshold,
     });
 
     final openedNative3D = await _nativeMonitor.open3DMap(payloadJson);
@@ -488,7 +523,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           initialFocus: focus ?? _focusedEarthquake,
           initialStyle: _mapStyle,
           showFaultLines: _settings.showFaultLines,
-          alarmThreshold: _settings.alarmThreshold,
+          alarmThreshold: _settings.effectiveAlarmThreshold,
           onRefresh: _refreshData,
         ),
       ),
@@ -547,9 +582,44 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     if (mounted) setState(() => _isBleBroadcasting = ok);
   }
 
+  void _stopGeigerBeep() {
+    _geigerTimer?.cancel();
+    _geigerTimer = null;
+  }
+
+  void _scheduleNextGeigerBeep() {
+    _geigerTimer?.cancel();
+    if (!mounted || !_isBleScanning || !_geigerBeepEnabled || _bleBeacons.isEmpty) {
+      return;
+    }
+    int bestRssi = -100;
+    for (final b in _bleBeacons) {
+      if (b.rssi > bestRssi) bestRssi = b.rssi;
+    }
+    final intervalMs = bestRssi >= -60
+        ? 350
+        : bestRssi >= -72
+            ? 650
+            : bestRssi >= -85
+                ? 1100
+                : 1650;
+    _nativeMonitor.playGeigerBeep();
+    _geigerTimer = Timer(Duration(milliseconds: intervalMs), _scheduleNextGeigerBeep);
+  }
+
+  void _toggleGeigerBeep() {
+    setState(() => _geigerBeepEnabled = !_geigerBeepEnabled);
+    if (_geigerBeepEnabled) {
+      _scheduleNextGeigerBeep();
+    } else {
+      _stopGeigerBeep();
+    }
+  }
+
   Future<void> _toggleBleScan() async {
     if (_isBleScanning) {
       _blePollTimer?.cancel();
+      _stopGeigerBeep();
       await _nativeMonitor.stopBleSosScan();
       if (mounted) {
         setState(() {
@@ -568,9 +638,52 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       _blePollTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
         if (!mounted || !_isBleScanning) return;
         final list = await _nativeMonitor.getBleSosBeacons();
-        if (mounted) setState(() => _bleBeacons = list);
+        if (!mounted) return;
+        final wasEmpty = _bleBeacons.isEmpty;
+        setState(() => _bleBeacons = list);
+        if (list.isEmpty) {
+          _stopGeigerBeep();
+        } else if (wasEmpty && _geigerBeepEnabled) {
+          _scheduleNextGeigerBeep();
+        }
       });
     }
+  }
+
+  Future<void> _activateAutoRescueMode() async {
+    if (!_isWhistlePlaying) {
+      await _toggleWhistle();
+    }
+    if (!_isSosFlashActive) {
+      await _toggleSosFlash();
+    }
+    if (!_isBleBroadcasting) {
+      await _toggleBleBroadcast();
+    }
+    await _nativeMonitor.speakTurkish(
+      'Otomatik enkaz kurtarma başlatıldı! Kurtarma düdüğü, S O S flaş ve Bluetooth sinyali aktif.',
+    );
+  }
+
+  void _openSafetyCheckin() {
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SafetyCheckinScreen(
+          onTriggerAutoRescue: _activateAutoRescueMode,
+          onSendSafeSms: () => _sendEmergencySms(isHelp: false),
+          onSpeak: (text) => _nativeMonitor.speakTurkish(text),
+        ),
+      ),
+    );
+  }
+
+  void _openPostQuakeCoach() {
+    if (!mounted) return;
+    PostQuakeCoachSheet.show(
+      context,
+      onSpeak: (text) => _nativeMonitor.speakTurkish(text),
+    );
   }
 
   Future<void> _triggerEmergencyAlert(
@@ -588,9 +701,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
     if (_settings.voiceAlertEnabled) {
       final magStr = earthquake.magnitude.toStringAsFixed(1).replaceAll('.', ' nokta ');
+      final tsunamiPrefix = earthquake.isTsunamiRisk
+          ? 'Dikkat! Tsunami riski! Kıyıdan uzaklaşıp yüksek kesimlere çıkın! '
+          : '';
       final speech = familyAlertNote != null
-          ? 'Dikkat! $magStr büyüklüğünde deprem! $familyAlertNote'
-          : 'Dikkat! $magStr büyüklüğünde deprem! Çök, kapan, tutun!';
+          ? '${tsunamiPrefix}Dikkat! $magStr büyüklüğünde deprem! $familyAlertNote'
+          : '${tsunamiPrefix}Dikkat! $magStr büyüklüğünde deprem! Çök, kapan, tutun!';
       await _nativeMonitor.speakTurkish(speech);
     }
 
@@ -613,6 +729,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           familyAlertNote: familyAlertNote,
           isTestAlert: isTest,
           onSendSafeMessage: () => _sendEmergencySms(isHelp: false),
+          onOpenSafetyCheckin: _openSafetyCheckin,
           onSilence: () {
             _alarmService.stopSiren();
             _nativeMonitor.stopSpeaking();
@@ -759,7 +876,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 ),
                 Text(
                   _settings.backgroundMonitorEnabled
-                      ? '7/24 Korumalı • v5.0 Pro'
+                      ? (_settings.nightProfileEnabled && _settings.isNightWindowNow
+                          ? 'Gece Nöbeti • v6.0 Ultimate'
+                          : '7/24 Korumalı • v6.0 Ultimate')
                       : 'Türkiye Anlık Deprem Takibi',
                   style: TextStyle(
                     fontSize: 10.5,
@@ -837,11 +956,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             isSosFlashActive: _isSosFlashActive,
             isBleBroadcasting: _isBleBroadcasting,
             isBleScanning: _isBleScanning,
+            geigerBeepEnabled: _geigerBeepEnabled,
             bleBeacons: _bleBeacons,
             onToggleWhistle: _toggleWhistle,
             onToggleSosFlash: _toggleSosFlash,
             onToggleBleBroadcast: _toggleBleBroadcast,
             onToggleBleScan: _toggleBleScan,
+            onToggleGeigerBeep: _toggleGeigerBeep,
             onTestAlarm: _handleTestAlarm,
             onTestNativeAlarm: _handleTestNativeAlarm,
             onStopNativeAlarm: _handleStopNativeAlarm,
@@ -853,6 +974,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             currentG: _currentG,
             staLtaRatio: _staLtaRatio,
             isStationary: _isStationary,
+            compassHeading: _compassHeading,
+            blackboxEvents: _blackboxEvents,
+            onRefreshBlackbox: _loadBlackboxEvents,
+            onClearBlackbox: _clearBlackboxEvents,
+            onOpenSafetyCheckin: _openSafetyCheckin,
+            onOpenPostQuakeCoach: _openPostQuakeCoach,
+            onSpeakText: (text) => _nativeMonitor.speakTurkish(text),
             effectiveLat: _settings.effectiveLatitude,
             effectiveLon: _settings.effectiveLongitude,
             effectiveLocationLabel: _settings.effectiveLocationLabel,
@@ -1211,7 +1339,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   Widget _buildEarthquakeCard(Earthquake eq) {
     final color = RadarColors.forMagnitude(eq.magnitude);
-    final isAlertLevel = eq.magnitude >= _settings.alarmThreshold;
+    final isAlertLevel = eq.magnitude >= _settings.effectiveAlarmThreshold;
     final isFocused = _focusedEarthquake?.id == eq.id;
     final city = _settings.selectedCity;
     final distanceKm = eq.distanceKmTo(
@@ -1300,12 +1428,57 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        '${eq.formattedTime}  •  ${eq.relativeTimeFrom(DateTime.now().toUtc())}',
-                        style: const TextStyle(
-                          color: RadarColors.textMuted,
-                          fontSize: 11,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '${eq.formattedTime}  •  ${eq.relativeTimeFrom(DateTime.now().toUtc())}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: RadarColors.textMuted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          if (eq.confirmedCount > 1) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: RadarColors.liveGreen.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: RadarColors.liveGreen.withValues(alpha: 0.5)),
+                              ),
+                              child: Text(
+                                '${eq.confirmedCount}/4 ✓',
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: RadarColors.liveGreen,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (eq.isTsunamiRisk) ...[
+                            const SizedBox(width: 5),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: RadarColors.criticalRed.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: RadarColors.criticalRed),
+                              ),
+                              child: const Text(
+                                '🌊 TSUNAMİ',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: RadarColors.criticalRed,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ],
                   ),

@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 
-/// Deprem veri kaynağı sağlayıcısı.
+/// Deprem veri kaynağı sağlayıcısı (4'lü Süper Çekirdek).
 enum EarthquakeProvider {
-  allFast('all', "3'lü Hızlı"),
+  allFast('all', "4'lü Süper"),
   kandilli('kandilli', 'Kandilli'),
   afad('afad', 'AFAD'),
-  emsc('emsc', 'EMSC');
+  emsc('emsc', 'EMSC'),
+  usgs('usgs', 'USGS');
 
   final String apiKey;
   final String label;
@@ -20,6 +21,8 @@ enum EarthquakeProvider {
         return EarthquakeProvider.afad;
       case 'emsc':
         return EarthquakeProvider.emsc;
+      case 'usgs':
+        return EarthquakeProvider.usgs;
       case 'all':
       default:
         return EarthquakeProvider.allFast;
@@ -66,6 +69,7 @@ class Earthquake {
   final String provider;
   final String? epiCenterCity;
   final List<NearbyCity> closestCities;
+  final List<String> confirmedSources;
 
   const Earthquake({
     required this.id,
@@ -78,7 +82,28 @@ class Earthquake {
     required this.provider,
     this.epiCenterCity,
     this.closestCities = const [],
+    this.confirmedSources = const [],
   });
+
+  Earthquake withConfirmedSource(String sourceLabel) {
+    final current = confirmedSources.isEmpty ? [providerLabel] : [...confirmedSources];
+    if (!current.contains(sourceLabel)) {
+      current.add(sourceLabel);
+    }
+    return Earthquake(
+      id: id,
+      title: title,
+      magnitude: magnitude,
+      depthKm: depthKm,
+      latitude: latitude,
+      longitude: longitude,
+      dateTime: dateTime,
+      provider: provider,
+      epiCenterCity: epiCenterCity,
+      closestCities: closestCities,
+      confirmedSources: current,
+    );
+  }
 
   /// Kandilli / AFAD v2 ve eski API şemalarını güvenli biçimde ayrıştırır.
   static Earthquake? tryFromJson(Map<String, dynamic> json, {String fallbackProvider = 'kandilli'}) {
@@ -130,6 +155,7 @@ class Earthquake {
       }
     }
 
+    final provLabel = provider == 'afad' ? 'AFAD' : 'Kandilli';
     return Earthquake(
       id: id,
       title: title,
@@ -141,6 +167,7 @@ class Earthquake {
       provider: provider,
       epiCenterCity: epiCenterCity,
       closestCities: nearby,
+      confirmedSources: [provLabel],
     );
   }
 
@@ -174,6 +201,49 @@ class Earthquake {
       longitude: lon,
       dateTime: parsedDate,
       provider: 'emsc',
+      confirmedSources: const ['EMSC'],
+    );
+  }
+
+  /// USGS (ABD Jeoloji Araştırmaları Kurumu) GeoJSON özelliğini ayrıştırır.
+  static Earthquake? tryFromUsgsFeature(Map<String, dynamic> feature) {
+    final props = feature['properties'];
+    final geom = feature['geometry'];
+    if (props is! Map<String, dynamic> || geom is! Map<String, dynamic>) return null;
+
+    final rawMag = double.tryParse(props['mag']?.toString() ?? '');
+    final coords = geom['coordinates'];
+    if (rawMag == null || coords is! List || coords.length < 2) return null;
+
+    final lon = double.tryParse(coords[0].toString());
+    final lat = double.tryParse(coords[1].toString());
+    final depth = coords.length >= 3 ? (double.tryParse(coords[2].toString()) ?? 10.0) : 10.0;
+    if (lat == null || lon == null) return null;
+
+    final epochMs = int.tryParse(props['time']?.toString() ?? '');
+    final parsedDate = epochMs != null
+        ? DateTime.fromMillisecondsSinceEpoch(epochMs, isUtc: true)
+        : DateTime.now().toUtc();
+    final rawId = (feature['id'] ?? '').toString().trim();
+    final id = rawId.isNotEmpty
+        ? 'usgs_$rawId'
+        : 'usgs_${parsedDate.millisecondsSinceEpoch}_${lat.toStringAsFixed(2)}';
+
+    final rawPlace = (props['place'] ?? 'Türkiye').toString().trim();
+    final cleanPlace = rawPlace
+        .replaceAll(', Turkey', ' (USGS)')
+        .replaceAll('Turkey', 'Türkiye (USGS)');
+
+    return Earthquake(
+      id: id,
+      title: cleanPlace,
+      magnitude: rawMag,
+      depthKm: depth.abs(),
+      latitude: lat,
+      longitude: lon,
+      dateTime: parsedDate,
+      provider: 'usgs',
+      confirmedSources: const ['USGS'],
     );
   }
 
@@ -213,10 +283,8 @@ class Earthquake {
     return DateTime.now().toUtc();
   }
 
-  /// Türkiye yerel saati (UTC+3).
   DateTime get turkeyTime => dateTime.toUtc().add(const Duration(hours: 3));
 
-  /// Saat:Dakika:Saniye formatı (Türkiye saati).
   String get formattedTime {
     final t = turkeyTime;
     final hh = t.hour.toString().padLeft(2, '0');
@@ -225,7 +293,6 @@ class Earthquake {
     return '$hh:$mm:$ss';
   }
 
-  /// Tarih ve saat formatı (GG.AA.YYYY SS:DD).
   String get formattedDateTime {
     final t = turkeyTime;
     final dd = t.day.toString().padLeft(2, '0');
@@ -236,22 +303,14 @@ class Earthquake {
     return '$dd.$mo.$yyyy $hh:$mm';
   }
 
-  /// Şu ana göre Türkçe göreceli zaman ifadesi.
   String relativeTimeFrom(DateTime nowUtc) {
     final diff = nowUtc.toUtc().difference(dateTime.toUtc());
-    if (diff.isNegative || diff.inSeconds < 60) {
-      return 'Az önce';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} dk önce';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} sa önce';
-    }
+    if (diff.isNegative || diff.inSeconds < 60) return 'Az önce';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} dk önce';
+    if (diff.inHours < 24) return '${diff.inHours} sa önce';
     return '${diff.inDays} gün önce';
   }
 
-  /// Şiddet seviyesini döndürür.
   EarthquakeSeverity get severity {
     if (magnitude >= 5.0) return EarthquakeSeverity.critical;
     if (magnitude >= 4.0) return EarthquakeSeverity.high;
@@ -259,7 +318,6 @@ class Earthquake {
     return EarthquakeSeverity.low;
   }
 
-  /// Şiddet seviyesinin Türkçe etiketi.
   String get severityLabel {
     switch (severity) {
       case EarthquakeSeverity.critical:
@@ -273,14 +331,35 @@ class Earthquake {
     }
   }
 
-  /// Kaynak kurumun görünen adı.
   String get providerLabel {
     if (provider == 'afad') return 'AFAD';
     if (provider == 'emsc') return 'EMSC';
+    if (provider == 'usgs') return 'USGS';
     return 'Kandilli';
   }
 
-  /// Verilen koordinata Haversine formülüyle kuş uçuşu mesafe (km).
+  int get confirmedCount => confirmedSources.isEmpty ? 1 : confirmedSources.length;
+
+  /// Sığ (< 40 km) ve M ≥ 6.0 deniz/kıyı depremlerinde Tsunami & Kıyı riski tespiti.
+  bool get isTsunamiRisk {
+    if (magnitude < 6.0 || depthKm > 40.0) return false;
+    final upper = title.toUpperCase();
+    final hasSeaKeyword = upper.contains('DENİZ') ||
+        upper.contains('DENIZ') ||
+        upper.contains('AÇIK') ||
+        upper.contains('KÖRFEZ') ||
+        upper.contains('AEGEAN') ||
+        upper.contains('MEDITERRANEAN') ||
+        upper.contains('MARMARA') ||
+        upper.contains('KIBRIS') ||
+        upper.contains('CYPRUS') ||
+        upper.contains('ADALAR');
+    final nearCoast = latitude <= 37.2 ||
+        longitude <= 27.6 ||
+        (latitude >= 40.2 && latitude <= 41.1 && longitude >= 26.8 && longitude <= 29.6);
+    return hasSeaKeyword || nearCoast;
+  }
+
   double distanceKmTo(double targetLat, double targetLon) {
     const double earthRadiusKm = 6371.0;
     final dLat = _degToRad(targetLat - latitude);
@@ -294,26 +373,22 @@ class Earthquake {
     return earthRadiusKm * c;
   }
 
-  /// Hiposantral mesafeye göre tahmini P dalgası varış süresi (~6.0 km/sn).
   double estimatedPWaveSeconds(double surfaceDistanceKm) {
     final hypo = math.sqrt(surfaceDistanceKm * surfaceDistanceKm + depthKm * depthKm);
     return hypo / 6.0;
   }
 
-  /// Hiposantral mesafeye göre tahmini S dalgası varış süresi (~3.5 km/sn).
   double estimatedSWaveSeconds(double surfaceDistanceKm) {
     final hypo = math.sqrt(surfaceDistanceKm * surfaceDistanceKm + depthKm * depthKm);
     return hypo / 3.5;
   }
 
-  /// Belirli bir mesafede tahmini Mercalli hissedilen şiddeti (MMI 1..10).
   double estimatedMmiAt(double surfaceDistanceKm) {
     final hypo = math.sqrt(surfaceDistanceKm * surfaceDistanceKm + depthKm * depthKm + 25.0);
     final raw = 1.5 * magnitude - 3.2 * (math.log(hypo) / math.ln10) + 3.1;
     return raw.clamp(1.0, 10.0);
   }
 
-  /// Tahmini hissedilen şiddetin Türkçe açıklaması.
   String estimatedFeltLabelAt(double surfaceDistanceKm) {
     final mmi = estimatedMmiAt(surfaceDistanceKm);
     if (mmi >= 6.5) return 'Çok Şiddetli (MMI VII+)';

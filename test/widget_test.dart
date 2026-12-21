@@ -121,13 +121,51 @@ class _FakeNativeMonitorService extends NativeMonitorService {
 
   @override
   Stream<SeismographSample> seismographStream() => const Stream<SeismographSample>.empty();
+
+  @override
+  Stream<double> compassStream() => const Stream<double>.empty();
+
+  @override
+  Future<void> playGeigerBeep() async {}
+
+  @override
+  Future<List<BlackboxEvent>> getBlackboxEvents() async => const [];
+
+  @override
+  Future<void> clearBlackboxEvents() async {}
 }
 
 void main() {
-  testWidgets('Anadolu Deprem Radarı v5.0 STA/LTA, BLE Enkaz Radarı, Risk Karnesi ve Türkçe verileri doğru gösterir',
+  testWidgets(
+      'Anadolu Deprem Radarı v6.0 Ultimate 4 kaynak, Öncü Anomali, Kara Kutu, Gece Profili ve Türkçe verileri doğru gösterir',
       (WidgetTester tester) async {
     final mockClient = MockClient((request) async {
       final url = request.url.toString();
+      if (url.contains('usgs.gov')) {
+        final usgsBody = json.encode({
+          'type': 'FeatureCollection',
+          'features': [
+            {
+              'id': 'us_20261221',
+              'properties': {
+                'mag': 4.3,
+                'place': '12 km E of Marmaris, Turkey',
+                'time': 1797865200000,
+              },
+              'geometry': {
+                'type': 'Point',
+                'coordinates': [28.40, 36.85, 9.5],
+              },
+            },
+          ],
+        });
+        return http.Response.bytes(
+          utf8.encode(usgsBody),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+
       if (url.contains('seismicportal.eu')) {
         final emscBody = json.encode({
           'type': 'FeatureCollection',
@@ -196,17 +234,24 @@ void main() {
     expect(find.text('3D Canlı Yatay'), findsOneWidget);
     expect(find.text('Konumum'), findsWidgets);
 
-    // Acil & SOS sekmesinde BLE Enkaz Radarı, SOS Flaş ve Güvendeyim görünür
+    // Acil & SOS sekmesinde v6.0 İyi misin?, Sesli Koç, BLE Enkaz Radarı ve Güvendeyim görünür
     await tester.tap(find.text('Acil & SOS'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('GÜVENDEYİM (SMS)'), findsOneWidget);
+    expect(find.text('30 sn İyi misin?'), findsOneWidget);
+    expect(find.text('Sesli Güvenlik Koçu'), findsOneWidget);
     expect(find.text('SOS FLAŞ'), findsOneWidget);
+    await tester.drag(find.text('SOS FLAŞ'), const Offset(0, -300));
+    await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('SOS YAYINI AÇ'), findsOneWidget);
 
-    // Ayarlar sekmesinde STA/LTA ve Aile Şehirleri görünür
+    // Ayarlar sekmesinde Akıllı Gece/Gündüz Profili, STA/LTA ve Aile Şehirleri görünür
     await tester.tap(find.text('Ayarlar'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('STA/LTA P-Dalgası Erken Uyarı Nöbeti'), findsOneWidget);
+    expect(find.text('Akıllı Gece / Gündüz Nöbet Profili'), findsOneWidget);
+    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -350));
+    await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Aile Şehirleri Takibi (En fazla 3)'), findsOneWidget);
   });
 }

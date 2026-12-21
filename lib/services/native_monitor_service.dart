@@ -77,10 +77,44 @@ class BleSosBeacon {
   });
 }
 
-/// Android Kotlin EarthquakeMonitorService, STA/LTA P-Dalgası, BLE Enkaz Radarı, Widget, TTS ve SMS köprüsü.
+/// Sismik Kara Kutu tarafından kaydedilen gerçek yerel sarsıntı (PGA) olayı.
+class BlackboxEvent {
+  final DateTime timestamp;
+  final double peakG;
+  final double pgaCmS2;
+  final double durationSec;
+  final String mmi;
+
+  const BlackboxEvent({
+    required this.timestamp,
+    required this.peakG,
+    required this.pgaCmS2,
+    required this.durationSec,
+    required this.mmi,
+  });
+
+  static BlackboxEvent? tryFromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final ms = (raw['timestampMs'] as num?)?.toInt();
+    final peakG = (raw['peakG'] as num?)?.toDouble();
+    final pga = (raw['pgaCmS2'] as num?)?.toDouble();
+    final dur = (raw['durationSec'] as num?)?.toDouble();
+    if (ms == null || peakG == null || dur == null) return null;
+    return BlackboxEvent(
+      timestamp: DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+      peakG: peakG,
+      pgaCmS2: pga ?? (peakG * 980.665),
+      durationSec: dur,
+      mmi: (raw['mmi'] ?? 'MMI V').toString(),
+    );
+  }
+}
+
+/// Android Kotlin EarthquakeMonitorService, 7/24 WebSocket, STA/LTA, BLE, Pusula, Geiger ve Kara Kutu köprüsü.
 class NativeMonitorService {
   static const MethodChannel _channel = MethodChannel('com.simgereklam.deprem/monitor');
   static const EventChannel _seismographChannel = EventChannel('com.simgereklam.deprem/seismograph');
+  static const EventChannel _compassChannel = EventChannel('com.simgereklam.deprem/compass');
 
   Future<bool> syncConfig(AppSettings settings) async {
     final familyCitiesJson = json.encode(
@@ -105,6 +139,10 @@ class NativeMonitorService {
         'nightGuardEnabled': settings.nightGuardEnabled,
         'nightGuardThresholdG': settings.nightGuardThresholdG,
         'nightGuardChargingOnly': settings.nightGuardChargingOnly,
+        'nightProfileEnabled': settings.nightProfileEnabled,
+        'nightStartHour': settings.nightStartHour,
+        'nightEndHour': settings.nightEndHour,
+        'nightAlarmThreshold': settings.nightAlarmThreshold,
         'familyCitiesJson': familyCitiesJson,
       });
       return ok ?? false;
@@ -132,6 +170,35 @@ class NativeMonitorService {
     } catch (_) {
       return const NativeMonitorStatus();
     }
+  }
+
+  Future<void> playGeigerBeep() async {
+    try {
+      await _channel.invokeMethod<void>('playGeigerBeep');
+    } catch (_) {}
+  }
+
+  Future<List<BlackboxEvent>> getBlackboxEvents() async {
+    try {
+      final raw = await _channel.invokeMethod<String>('getBlackboxEvents');
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = json.decode(raw);
+      if (decoded is! List) return const [];
+      final out = <BlackboxEvent>[];
+      for (final item in decoded) {
+        final ev = BlackboxEvent.tryFromJson(item);
+        if (ev != null) out.add(ev);
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> clearBlackboxEvents() async {
+    try {
+      await _channel.invokeMethod<void>('clearBlackboxEvents');
+    } catch (_) {}
   }
 
   Future<bool> requestNotificationPermission() async {
@@ -361,6 +428,17 @@ class NativeMonitorService {
       });
     } catch (_) {
       return const Stream<SeismographSample>.empty();
+    }
+  }
+
+  Stream<double> compassStream() {
+    try {
+      return _compassChannel.receiveBroadcastStream().map((event) {
+        if (event is num) return event.toDouble();
+        return double.tryParse(event.toString()) ?? 0.0;
+      });
+    } catch (_) {
+      return const Stream<double>.empty();
     }
   }
 }

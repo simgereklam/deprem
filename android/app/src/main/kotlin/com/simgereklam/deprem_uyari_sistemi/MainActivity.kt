@@ -42,12 +42,15 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val MONITOR_CHANNEL = "com.simgereklam.deprem/monitor"
         private const val SEISMOGRAPH_CHANNEL = "com.simgereklam.deprem/seismograph"
+        private const val COMPASS_CHANNEL = "com.simgereklam.deprem/compass"
         private const val REQ_PERMISSIONS = 5001
     }
 
     private var sensorStreamListener: SensorEventListener? = null
+    private var compassStreamListener: SensorEventListener? = null
     private var sensorManager: SensorManager? = null
     private var pendingLocationResult: MethodChannel.Result? = null
+    private var geigerTone: android.media.ToneGenerator? = null
 
     // Türkçe Sesli Uyarı (TTS)
     private var tts: TextToSpeech? = null
@@ -92,6 +95,10 @@ class MainActivity : FlutterActivity() {
                             .putBoolean("nightGuardEnabled", call.argument<Boolean>("nightGuardEnabled") ?: false)
                             .putFloat("nightGuardThresholdG", (call.argument<Double>("nightGuardThresholdG") ?: 0.30).toFloat())
                             .putBoolean("nightGuardChargingOnly", call.argument<Boolean>("nightGuardChargingOnly") ?: false)
+                            .putBoolean("nightProfileEnabled", call.argument<Boolean>("nightProfileEnabled") ?: true)
+                            .putInt("nightStartHour", call.argument<Int>("nightStartHour") ?: 23)
+                            .putInt("nightEndHour", call.argument<Int>("nightEndHour") ?: 7)
+                            .putFloat("nightAlarmThreshold", (call.argument<Double>("nightAlarmThreshold") ?: 3.8).toFloat())
                             .putString("familyCitiesJson", call.argument<String>("familyCitiesJson") ?: "[]")
                             .apply()
 
@@ -133,6 +140,37 @@ class MainActivity : FlutterActivity() {
                                 "batteryLevel" to readBatteryLevel()
                             )
                         )
+                    }
+
+                    "playGeigerBeep" -> {
+                        try {
+                            if (geigerTone == null) {
+                                geigerTone = android.media.ToneGenerator(
+                                    android.media.AudioManager.STREAM_MUSIC,
+                                    90
+                                )
+                            }
+                            geigerTone?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 60)
+                        } catch (_: Exception) {
+                        }
+                        result.success(true)
+                    }
+
+                    "getBlackboxEvents" -> {
+                        val prefs = getSharedPreferences(
+                            EarthquakeMonitorService.PREFS_NAME,
+                            Context.MODE_PRIVATE
+                        )
+                        result.success(prefs.getString("blackbox_events_json", "[]") ?: "[]")
+                    }
+
+                    "clearBlackboxEvents" -> {
+                        val prefs = getSharedPreferences(
+                            EarthquakeMonitorService.PREFS_NAME,
+                            Context.MODE_PRIVATE
+                        )
+                        prefs.edit().putString("blackbox_events_json", "[]").apply()
+                        result.success(true)
                     }
 
                     "requestNotificationPermission" -> {
@@ -297,6 +335,17 @@ class MainActivity : FlutterActivity() {
 
                 override fun onCancel(arguments: Any?) {
                     stopSeismographStream()
+                }
+            })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, COMPASS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    startCompassStream(events)
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    stopCompassStream()
                 }
             })
     }
@@ -706,6 +755,43 @@ class MainActivity : FlutterActivity() {
         sensorStreamListener = null
     }
 
+    private fun startCompassStream(events: EventChannel.EventSink?) {
+        stopCompassStream()
+        if (events == null) return
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        sensorManager = sm
+        val rotSensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return
+        var lastEmit = 0L
+        val rotMatrix = FloatArray(9)
+        val orientation = FloatArray(3)
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val e = event ?: return
+                val now = System.currentTimeMillis()
+                if (now - lastEmit < 80L) return
+                lastEmit = now
+                try {
+                    SensorManager.getRotationMatrixFromVector(rotMatrix, e.values)
+                    SensorManager.getOrientation(rotMatrix, orientation)
+                    var azimuthDeg = Math.toDegrees(orientation[0].toDouble())
+                    if (azimuthDeg < 0) azimuthDeg += 360.0
+                    events.success(azimuthDeg)
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        compassStreamListener = listener
+        sm.registerListener(listener, rotSensor, SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun stopCompassStream() {
+        compassStreamListener?.let { sensorManager?.unregisterListener(it) }
+        compassStreamListener = null
+    }
+
     private fun hasNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -744,6 +830,11 @@ class MainActivity : FlutterActivity() {
         if (::bleSosManager.isInitialized) {
             bleSosManager.release()
         }
+        try {
+            geigerTone?.release()
+        } catch (_: Exception) {
+        }
+        geigerTone = null
         stopSpeaking()
         try {
             tts?.shutdown()
@@ -751,6 +842,7 @@ class MainActivity : FlutterActivity() {
         }
         tts = null
         stopSeismographStream()
+        stopCompassStream()
         super.onDestroy()
     }
 }
