@@ -1,0 +1,66 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/app_settings.dart';
+import '../models/earthquake.dart';
+
+/// Kullanıcı ayarlarını cihazda kalıcı olarak saklar.
+class SettingsService {
+  static const _kProvider = 'radar_provider';
+  static const _kMinMag = 'radar_min_mag';
+  static const _kAlarmThreshold = 'radar_alarm_threshold';
+  static const _kRefreshSeconds = 'radar_refresh_seconds';
+  static const _kSelectedCity = 'radar_selected_city';
+  static const _kSoundEnabled = 'radar_sound_enabled';
+  static const _kVibrationEnabled = 'radar_vibration_enabled';
+  static const _kShowFaultLines = 'radar_show_fault_lines';
+  static const _kOnlyNearCity = 'radar_only_near_city';
+  static const _kAlarmRadiusKm = 'radar_alarm_radius_km';
+  static const _kBackgroundEnabled = 'radar_background_enabled';
+  static const _kNightGuardEnabled = 'radar_night_guard_enabled';
+  static const _kNightGuardThresholdG = 'radar_night_guard_threshold_g';
+
+  Future<AppSettings> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return AppSettings(
+        provider: EarthquakeProvider.fromKey(prefs.getString(_kProvider)),
+        minDisplayMagnitude: prefs.getDouble(_kMinMag) ?? 3.0,
+        alarmThreshold: prefs.getDouble(_kAlarmThreshold) ?? 4.5,
+        refreshSeconds: prefs.getInt(_kRefreshSeconds) ?? 15,
+        selectedCityName: prefs.getString(_kSelectedCity) ?? 'İstanbul',
+        soundEnabled: prefs.getBool(_kSoundEnabled) ?? true,
+        vibrationEnabled: prefs.getBool(_kVibrationEnabled) ?? true,
+        showFaultLines: prefs.getBool(_kShowFaultLines) ?? true,
+        onlyNearCityAlarm: prefs.getBool(_kOnlyNearCity) ?? false,
+        alarmRadiusKm: prefs.getDouble(_kAlarmRadiusKm) ?? 300.0,
+        backgroundMonitorEnabled: prefs.getBool(_kBackgroundEnabled) ?? true,
+        nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? false,
+        nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.30,
+      );
+    } catch (_) {
+      return const AppSettings();
+    }
+  }
+
+  Future<void> save(AppSettings settings) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await Future.wait([
+        prefs.setString(_kProvider, settings.provider.apiKey),
+        prefs.setDouble(_kMinMag, settings.minDisplayMagnitude),
+        prefs.setDouble(_kAlarmThreshold, settings.alarmThreshold),
+        prefs.setInt(_kRefreshSeconds, settings.refreshSeconds),
+        prefs.setString(_kSelectedCity, settings.selectedCityName),
+        prefs.setBool(_kSoundEnabled, settings.soundEnabled),
+        prefs.setBool(_kVibrationEnabled, settings.vibrationEnabled),
+        prefs.setBool(_kShowFaultLines, settings.showFaultLines),
+        prefs.setBool(_kOnlyNearCity, settings.onlyNearCityAlarm),
+        prefs.setDouble(_kAlarmRadiusKm, settings.alarmRadiusKm),
+        prefs.setBool(_kBackgroundEnabled, settings.backgroundMonitorEnabled),
+        prefs.setBool(_kNightGuardEnabled, settings.nightGuardEnabled),
+        prefs.setDouble(_kNightGuardThresholdG, settings.nightGuardThresholdG),
+      ]);
+    } catch (_) {
+      // Test ortamı veya depolama kısıtı durumunda sessizce devam et.
+    }
+  }
+}

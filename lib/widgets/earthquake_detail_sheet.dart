@@ -1,0 +1,268 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import '../models/earthquake.dart';
+import '../models/turkish_cities.dart';
+import '../theme/radar_theme.dart';
+
+/// Deprem kaydına dokunulduğunda açılan ayrıntılı bilgi kartı.
+class EarthquakeDetailSheet extends StatelessWidget {
+  final Earthquake earthquake;
+  final TurkishCity selectedCity;
+
+  const EarthquakeDetailSheet({
+    super.key,
+    required this.earthquake,
+    required this.selectedCity,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    required Earthquake earthquake,
+    required TurkishCity selectedCity,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RadarColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: RadarColors.border),
+      ),
+      builder: (_) => EarthquakeDetailSheet(
+        earthquake: earthquake,
+        selectedCity: selectedCity,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = RadarColors.forMagnitude(earthquake.magnitude);
+    final distanceKm = earthquake.distanceKmTo(
+      selectedCity.latitude,
+      selectedCity.longitude,
+    );
+    final pWaveSec = earthquake.estimatedPWaveSeconds(distanceKm);
+    final sWaveSec = earthquake.estimatedSWaveSeconds(distanceKm);
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: RadarColors.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: color.withValues(alpha: 0.6), width: 1.5),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      earthquake.magnitude.toStringAsFixed(1),
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            _badge(earthquake.severityLabel, color),
+                            const SizedBox(width: 6),
+                            _badge(earthquake.providerLabel, RadarColors.infoCyan),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          earthquake.title,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: RadarColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${earthquake.formattedDateTime} • ${earthquake.relativeTimeFrom(DateTime.now().toUtc())}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: RadarColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: _metricTile(
+                      label: 'Derinlik',
+                      value: '${earthquake.depthKm.toStringAsFixed(1)} km',
+                      icon: Icons.vertical_align_bottom,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _metricTile(
+                      label: '${selectedCity.name} Uzaklık',
+                      value: '${distanceKm.round()} km',
+                      icon: Icons.near_me_outlined,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _metricTile(
+                      label: 'Koordinat',
+                      value:
+                          '${earthquake.latitude.toStringAsFixed(3)}°K, ${earthquake.longitude.toStringAsFixed(3)}°D',
+                      icon: Icons.my_location,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _metricTile(
+                      label: 'Tahmini P / S Dalgası',
+                      value: '${pWaveSec.round()} sn / ${sWaveSec.round()} sn',
+                      icon: Icons.waves,
+                    ),
+                  ),
+                ],
+              ),
+              if (earthquake.closestCities.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                const Text(
+                  'MERKEZ ÜSSÜNE EN YAKIN İLLER',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    color: RadarColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: earthquake.closestCities.take(5).map((city) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: RadarColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: RadarColors.border),
+                      ),
+                      child: Text(
+                        '${city.name} (${city.distanceKm.round()} km)',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: RadarColors.textPrimary,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _badge(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.8,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _metricTile({
+    required String label,
+    required String value,
+    required IconData icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: RadarColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: RadarColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 14, color: RadarColors.infoCyan),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: RadarColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: RadarColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
