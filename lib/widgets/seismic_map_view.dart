@@ -113,7 +113,7 @@ class SeismicMapView extends StatelessWidget {
     switch (mapStyle) {
       case SeismicMapStyle.satellite:
         return [
-          // Kuş bakışı gerçek uydu görüntüsü (Esri World Imagery)
+          // Kuş bakışı gerçek uydu görüntüsü (Esri World Imagery - API anahtarı gerektirmez)
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -121,39 +121,49 @@ class SeismicMapView extends StatelessWidget {
             maxNativeZoom: 17,
             maxZoom: 18,
           ),
-          // Şeffaf il, ilçe, bölge ve yol isimleri katmanı
+          // Şeffaf yol ağı katmanı
           TileLayer(
             urlTemplate:
-                'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png',
-            subdomains: const ['a', 'b', 'c', 'd'],
+                'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            retinaMode: true,
-            maxNativeZoom: 18,
+            maxNativeZoom: 17,
+            maxZoom: 18,
+          ),
+          // Şeffaf il, ilçe, bölge ve sınır isimleri katmanı
+          TileLayer(
+            urlTemplate:
+                'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
+            maxNativeZoom: 17,
             maxZoom: 18,
           ),
         ];
       case SeismicMapStyle.dark:
         return [
+          // Koyu siber radar tabanı (Esri Dark Gray Canvas - API anahtarı gerektirmez)
           TileLayer(
             urlTemplate:
-                'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-            subdomains: const ['a', 'b', 'c', 'd'],
+                'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            retinaMode: true,
-            maxNativeZoom: 18,
+            maxNativeZoom: 16,
+            maxZoom: 18,
+          ),
+          TileLayer(
+            urlTemplate:
+                'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
+            maxNativeZoom: 16,
             maxZoom: 18,
           ),
         ];
       case SeismicMapStyle.terrain:
         return [
+          // Detaylı Türkçe il, ilçe, köy ve sokak haritası (OpenStreetMap - API anahtarı gerektirmez)
           TileLayer(
-            urlTemplate:
-                'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-            subdomains: const ['a', 'b', 'c', 'd'],
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            retinaMode: true,
-            maxNativeZoom: 18,
-            maxZoom: 18,
+            maxNativeZoom: 19,
+            maxZoom: 19,
           ),
         ];
     }
