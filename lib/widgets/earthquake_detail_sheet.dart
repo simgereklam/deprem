@@ -8,17 +8,20 @@ import '../theme/radar_theme.dart';
 class EarthquakeDetailSheet extends StatelessWidget {
   final Earthquake earthquake;
   final TurkishCity selectedCity;
+  final VoidCallback? onShowOnFullMap;
 
   const EarthquakeDetailSheet({
     super.key,
     required this.earthquake,
     required this.selectedCity,
+    this.onShowOnFullMap,
   });
 
   static Future<void> show(
     BuildContext context, {
     required Earthquake earthquake,
     required TurkishCity selectedCity,
+    VoidCallback? onShowOnFullMap,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -31,6 +34,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
       builder: (_) => EarthquakeDetailSheet(
         earthquake: earthquake,
         selectedCity: selectedCity,
+        onShowOnFullMap: onShowOnFullMap,
       ),
     );
   }
@@ -119,7 +123,36 @@ class EarthquakeDetailSheet extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              if (onShowOnFullMap != null) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: RadarColors.liveGreen,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      onShowOnFullMap!();
+                    },
+                    icon: const Icon(Icons.satellite_alt_rounded, size: 20),
+                    label: const Text(
+                      'KUŞ BAKIŞI YATAY TAM EKRANDA GÖSTER',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.6,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(

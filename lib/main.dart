@@ -17,6 +17,7 @@ class DepremAnadoluPro extends StatelessWidget {
   final SettingsService? settingsService;
   final AlarmService? alarmService;
   final NativeMonitorService? nativeMonitorService;
+  final bool enableNetworkTiles;
 
   const DepremAnadoluPro({
     super.key,
@@ -24,6 +25,7 @@ class DepremAnadoluPro extends StatelessWidget {
     this.settingsService,
     this.alarmService,
     this.nativeMonitorService,
+    this.enableNetworkTiles = true,
   });
 
   @override
@@ -37,6 +39,7 @@ class DepremAnadoluPro extends StatelessWidget {
         settingsService: settingsService,
         alarmService: alarmService,
         nativeMonitorService: nativeMonitorService,
+        enableNetworkTiles: enableNetworkTiles,
       ),
     );
   }

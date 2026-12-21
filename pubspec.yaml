@@ -1,7 +1,7 @@
 name: deprem_uyari_sistemi
 description: Türkiye Anlık Deprem Takip, Sismik Radar ve Erken Uyarı Sistemi
 publish_to: 'none'
-version: 2.0.0+2
+version: 2.1.0+3
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -12,6 +12,8 @@ dependencies:
   http: ^1.2.2
   audioplayers: ^6.1.0
   shared_preferences: ^2.3.2
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
 
 dev_dependencies:
   flutter_test:

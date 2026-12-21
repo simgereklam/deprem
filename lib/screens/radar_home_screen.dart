@@ -1,6 +1,8 @@
 import 'dart:async';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import '../models/app_settings.dart';
 import '../models/earthquake.dart';
 import '../services/alarm_service.dart';
@@ -9,9 +11,10 @@ import '../services/native_monitor_service.dart';
 import '../services/settings_service.dart';
 import '../theme/radar_theme.dart';
 import '../widgets/earthquake_detail_sheet.dart';
-import '../widgets/turkey_radar_map.dart';
+import '../widgets/seismic_map_view.dart';
 import 'emergency_alert_screen.dart';
 import 'emergency_tools_tab.dart';
+import 'fullscreen_map_screen.dart';
 import 'settings_tab.dart';
 
 /// Anadolu Deprem Radarı ana kontrol ekranı.
@@ -20,6 +23,7 @@ class RadarHomeScreen extends StatefulWidget {
   final SettingsService? settingsService;
   final AlarmService? alarmService;
   final NativeMonitorService? nativeMonitorService;
+  final bool enableNetworkTiles;
 
   const RadarHomeScreen({
     super.key,
@@ -27,6 +31,7 @@ class RadarHomeScreen extends StatefulWidget {
     this.settingsService,
     this.alarmService,
     this.nativeMonitorService,
+    this.enableNetworkTiles = true,
   });
 
   @override
@@ -43,6 +48,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   late final bool _ownsAlarmService;
 
   late final AnimationController _radarController;
+  final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
 
   AppSettings _settings = const AppSettings();
@@ -54,6 +60,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   String? _errorMessage;
   bool _isInitialLoading = true;
   bool _isRefreshing = false;
+
+  SeismicMapStyle _mapStyle = SeismicMapStyle.satellite;
+  Earthquake? _focusedEarthquake;
 
   int _selectedTab = 0;
   String _searchQuery = '';
@@ -83,7 +92,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
     _radarController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2800),
+      duration: const Duration(milliseconds: 2500),
     )..repeat();
 
     _bootstrap();
@@ -121,7 +130,6 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       _activeProvider = loaded.provider;
     });
 
-    // Android 13+ bildirim izni ve 7/24 arka plan servisini senkronize et
     await _nativeMonitor.requestNotificationPermission();
     await _nativeMonitor.syncConfig(loaded);
     await _refreshNativeStatus();
@@ -222,6 +230,43 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       return distance <= _settings.alarmRadiusKm;
     }
     return true;
+  }
+
+  void _focusEarthquakeOnMap(Earthquake eq) {
+    setState(() => _focusedEarthquake = eq);
+    try {
+      _mapController.move(
+        LatLng(eq.latitude, eq.longitude),
+        SeismicMapView.pinpointZoom,
+      );
+    } catch (_) {}
+  }
+
+  void _resetTurkeyMapView() {
+    setState(() => _focusedEarthquake = null);
+    try {
+      _mapController.move(
+        SeismicMapView.turkeyCenter,
+        SeismicMapView.turkeyDefaultZoom,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _openFullScreenLandscapeMap({Earthquake? focus}) async {
+    final filtered = _filteredEarthquakes;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FullScreenMapScreen(
+          earthquakes: filtered.isNotEmpty ? filtered : _allEarthquakes,
+          selectedCity: _settings.selectedCity,
+          initialFocus: focus ?? _focusedEarthquake,
+          initialStyle: _mapStyle,
+          showFaultLines: _settings.showFaultLines,
+          alarmThreshold: _settings.alarmThreshold,
+          onRefresh: _refreshData,
+        ),
+      ),
+    );
   }
 
   Future<void> _triggerEmergencyAlert(
@@ -430,6 +475,11 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             ),
           ),
           IconButton(
+            tooltip: 'Yatay Tam Ekran Harita',
+            onPressed: () => _openFullScreenLandscapeMap(),
+            icon: const Icon(Icons.fullscreen_rounded),
+          ),
+          IconButton(
             tooltip: 'Verileri Yenile',
             onPressed: _refreshData,
             icon: const Icon(Icons.refresh_rounded),
@@ -486,9 +536,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         onDestinationSelected: (index) => setState(() => _selectedTab = index),
         destinations: [
           const NavigationDestination(
-            icon: Icon(Icons.radar_outlined),
-            selectedIcon: Icon(Icons.radar_rounded),
-            label: 'Radar',
+            icon: Icon(Icons.satellite_alt_outlined),
+            selectedIcon: Icon(Icons.satellite_alt_rounded),
+            label: 'Harita',
           ),
           NavigationDestination(
             icon: Icon(
@@ -517,10 +567,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             CircularProgressIndicator(color: RadarColors.liveGreen),
             SizedBox(height: 16),
             Text(
-              'SİSMİK RADAR BAŞLATILIYOR...',
+              'KUŞ BAKIŞI SİSMİK HARİTA YÜKLENİYOR...',
               style: TextStyle(
                 color: RadarColors.liveGreen,
-                letterSpacing: 1.8,
+                letterSpacing: 1.6,
                 fontWeight: FontWeight.w700,
                 fontSize: 12,
               ),
@@ -533,177 +583,219 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     final filtered = _filteredEarthquakes;
     final selectedCity = _settings.selectedCity;
 
-    return Column(
-      children: [
-        if (_errorMessage != null)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: RadarColors.criticalRed.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: RadarColors.criticalRed.withValues(alpha: 0.5)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.error_outline, color: RadarColors.criticalRed, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _errorMessage!,
-                    style: const TextStyle(fontSize: 12, color: RadarColors.textPrimary),
-                  ),
-                ),
-                TextButton(
-                  onPressed: _refreshData,
-                  child: const Text('Tekrar Dene'),
-                ),
-              ],
-            ),
-          ),
+    return OrientationBuilder(
+      builder: (context, orientation) {
+        final isLandscape = orientation == Orientation.landscape;
 
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-          child: SizedBox(
-            height: 230,
-            width: double.infinity,
-            child: AnimatedBuilder(
-              animation: _radarController,
-              builder: (context, _) {
-                return TurkeyRadarMap(
-                  earthquakes: filtered,
-                  selectedCity: selectedCity,
-                  animationValue: _radarController.value,
-                  showFaultLines: _settings.showFaultLines,
-                  alarmThreshold: _settings.alarmThreshold,
-                  onToggleFaultLines: () {
-                    _updateSettings(
-                      _settings.copyWith(showFaultLines: !_settings.showFaultLines),
-                    );
-                  },
-                  onEarthquakeTap: (eq) {
-                    EarthquakeDetailSheet.show(
-                      context,
-                      earthquake: eq,
-                      selectedCity: selectedCity,
-                    );
-                  },
+        final mapWidget = AnimatedBuilder(
+          animation: _radarController,
+          builder: (context, _) {
+            return SeismicMapView(
+              mapController: _mapController,
+              earthquakes: filtered,
+              selectedCity: selectedCity,
+              focusedEarthquake: _focusedEarthquake,
+              animationValue: _radarController.value,
+              mapStyle: _mapStyle,
+              showFaultLines: _settings.showFaultLines,
+              alarmThreshold: _settings.alarmThreshold,
+              enableNetworkTiles: widget.enableNetworkTiles,
+              onStyleChanged: (style) => setState(() => _mapStyle = style),
+              onToggleFaultLines: () {
+                _updateSettings(
+                  _settings.copyWith(showFaultLines: !_settings.showFaultLines),
                 );
               },
-            ),
-          ),
-        ),
+              onOpenFullScreen: () => _openFullScreenLandscapeMap(),
+              onResetTurkeyView: _resetTurkeyMapView,
+              onFocusLatest: filtered.isNotEmpty
+                  ? () => _focusEarthquakeOnMap(filtered.first)
+                  : null,
+              onEarthquakeTap: (eq) {
+                _focusEarthquakeOnMap(eq);
+                EarthquakeDetailSheet.show(
+                  context,
+                  earthquake: eq,
+                  selectedCity: selectedCity,
+                  onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
+                );
+              },
+            );
+          },
+        );
 
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Column(
-            children: [
-              SizedBox(
-                height: 40,
-                child: TextField(
-                  controller: _searchController,
-                  style: const TextStyle(fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'İl veya bölge ara (örn. Balıkesir, Van, Ege)...',
-                    hintStyle: const TextStyle(fontSize: 12.5, color: RadarColors.textMuted),
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
-                    filled: true,
-                    fillColor: RadarColors.surface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: RadarColors.border),
+        final feedColumn = Column(
+          children: [
+            if (_errorMessage != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: RadarColors.criticalRed.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: RadarColors.criticalRed.withValues(alpha: 0.5)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: RadarColors.criticalRed, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _errorMessage!,
+                        style: const TextStyle(fontSize: 12, color: RadarColors.textPrimary),
+                      ),
                     ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: RadarColors.border),
+                    TextButton(
+                      onPressed: _refreshData,
+                      child: const Text('Tekrar Dene'),
                     ),
-                  ),
-                  onChanged: (value) => setState(() => _searchQuery = value),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Column(
                 children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _magChip('Tümü', 0.0),
-                          _magChip('2.5+', 2.5),
-                          _magChip('3.0+', 3.0),
-                          _magChip('3.5+', 3.5),
-                          _magChip('4.0+', 4.0),
-                        ],
+                  SizedBox(
+                    height: 38,
+                    child: TextField(
+                      controller: _searchController,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: InputDecoration(
+                        hintText: 'İl veya ilçe ara (örn. Muradiye, Van, İstanbul)...',
+                        hintStyle: const TextStyle(fontSize: 12, color: RadarColors.textMuted),
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
+                        filled: true,
+                        fillColor: RadarColors.surface,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: RadarColors.border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: RadarColors.border),
+                        ),
                       ),
+                      onChanged: (value) => setState(() => _searchQuery = value),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Son: $_lastUpdatedLabel',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: RadarColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-
-        Expanded(
-          child: RefreshIndicator(
-            color: RadarColors.liveGreen,
-            backgroundColor: RadarColors.surfaceElevated,
-            onRefresh: _refreshData,
-            child: filtered.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
+                  const SizedBox(height: 6),
+                  Row(
                     children: [
-                      const SizedBox(height: 54),
-                      const Icon(
-                        Icons.check_circle_outline,
-                        size: 46,
-                        color: RadarColors.textMuted,
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _magChip('Tümü', 0.0),
+                              _magChip('2.5+', 2.5),
+                              _magChip('3.0+', 3.0),
+                              _magChip('3.5+', 3.5),
+                              _magChip('4.0+', 4.0),
+                            ],
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(width: 6),
                       Text(
-                        _searchQuery.isNotEmpty
-                            ? '"$_searchQuery" için eşleşen deprem kaydı yok.'
-                            : 'M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} filtre kriterine uyan deprem yok.',
-                        textAlign: TextAlign.center,
+                        'Son: $_lastUpdatedLabel',
                         style: const TextStyle(
-                          color: RadarColors.textSecondary,
-                          fontSize: 13,
+                          fontSize: 10.5,
+                          color: RadarColors.textMuted,
                         ),
                       ),
                     ],
-                  )
-                : ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final eq = filtered[index];
-                      return _buildEarthquakeCard(eq);
-                    },
                   ),
-          ),
-        ),
-      ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Expanded(
+              child: RefreshIndicator(
+                color: RadarColors.liveGreen,
+                backgroundColor: RadarColors.surfaceElevated,
+                onRefresh: _refreshData,
+                child: filtered.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          const SizedBox(height: 42),
+                          const Icon(
+                            Icons.check_circle_outline,
+                            size: 42,
+                            color: RadarColors.textMuted,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _searchQuery.isNotEmpty
+                                ? '"$_searchQuery" için eşleşen deprem kaydı yok.'
+                                : 'M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} filtre kriterine uyan deprem yok.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: RadarColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(12, 2, 12, 14),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          return _buildEarthquakeCard(filtered[index]);
+                        },
+                      ),
+              ),
+            ),
+          ],
+        );
+
+        // Telefon yatay tutulduğunda: solda geniş kuş bakışı harita (%62), sağda canlı akış!
+        if (isLandscape) {
+          return Row(
+            children: [
+              Expanded(
+                flex: 62,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 4, 8),
+                  child: mapWidget,
+                ),
+              ),
+              Expanded(
+                flex: 38,
+                child: feedColumn,
+              ),
+            ],
+          );
+        }
+
+        // Dikey görünüm: üstte yüksek kuş bakışı harita, altta canlı liste
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: SizedBox(
+                height: 280,
+                width: double.infinity,
+                child: mapWidget,
+              ),
+            ),
+            Expanded(child: feedColumn),
+          ],
+        );
+      },
     );
   }
 
@@ -738,39 +830,47 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   Widget _buildEarthquakeCard(Earthquake eq) {
     final color = RadarColors.forMagnitude(eq.magnitude);
     final isAlertLevel = eq.magnitude >= _settings.alarmThreshold;
+    final isFocused = _focusedEarthquake?.id == eq.id;
     final city = _settings.selectedCity;
     final distanceKm = eq.distanceKmTo(city.latitude, city.longitude);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
-        color: isAlertLevel
-            ? RadarColors.criticalRed.withValues(alpha: 0.12)
-            : RadarColors.surface,
+        color: isFocused
+            ? color.withValues(alpha: 0.18)
+            : isAlertLevel
+                ? RadarColors.criticalRed.withValues(alpha: 0.12)
+                : RadarColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(13),
           side: BorderSide(
-            color: isAlertLevel
-                ? RadarColors.criticalRed.withValues(alpha: 0.55)
-                : RadarColors.border,
+            color: isFocused
+                ? color
+                : isAlertLevel
+                    ? RadarColors.criticalRed.withValues(alpha: 0.55)
+                    : RadarColors.border,
+            width: isFocused ? 1.6 : 1.0,
           ),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
+            _focusEarthquakeOnMap(eq);
             EarthquakeDetailSheet.show(
               context,
               earthquake: eq,
               selectedCity: city,
+              onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
             );
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
             child: Row(
               children: [
                 Container(
-                  width: 52,
-                  height: 52,
+                  width: 50,
+                  height: 50,
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(11),
@@ -780,13 +880,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   child: Text(
                     eq.magnitude.toStringAsFixed(1),
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: 19,
                       fontWeight: FontWeight.w900,
                       color: color,
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 11),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -801,7 +901,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                           color: RadarColors.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       Text(
                         'Derinlik: ${eq.depthKm.toStringAsFixed(1)} km  •  '
                         '${city.name}: ${distanceKm.round()} km',
@@ -821,10 +921,14 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                     ],
                   ),
                 ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: isAlertLevel ? RadarColors.criticalRed : RadarColors.textMuted,
+                IconButton(
+                  tooltip: 'Haritada Nokta Atışı Yakınlaştır',
+                  onPressed: () => _focusEarthquakeOnMap(eq),
+                  icon: Icon(
+                    Icons.my_location_rounded,
+                    size: 19,
+                    color: isFocused ? RadarColors.liveGreen : RadarColors.infoCyan,
+                  ),
                 ),
               ],
             ),
