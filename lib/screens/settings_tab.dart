@@ -143,15 +143,25 @@ class SettingsTab extends StatelessWidget {
               const Divider(color: RadarColors.border),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Gece Sarsıntı Nöbeti (İvmeölçer)'),
+                title: const Text('STA/LTA P-Dalgası Erken Uyarı Nöbeti'),
                 subtitle: Text(
-                  'Telefon sabitken ${settings.nightGuardThresholdG.toStringAsFixed(2)}g üstü sürekli sarsıntıda anında siren çalar',
+                  'Telefon sabitken dikey P-dalgasında (eşik ${settings.nightGuardThresholdG.toStringAsFixed(2)}g) internetsiz siren çalar',
                   style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
                 ),
                 value: settings.nightGuardEnabled,
                 onChanged: (v) => onChanged(settings.copyWith(nightGuardEnabled: v)),
               ),
               if (settings.nightGuardEnabled) ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Yalnızca Şarjdayken Aktif (Yanlış Alarm Koruması)'),
+                  subtitle: const Text(
+                    'Gece şarja takılıyken çalışır; gün içinde cepte taşınırken asla yanlış alarm vermez',
+                    style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
+                  ),
+                  value: settings.nightGuardChargingOnly,
+                  onChanged: (v) => onChanged(settings.copyWith(nightGuardChargingOnly: v)),
+                ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

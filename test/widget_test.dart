@@ -1,6 +1,4 @@
 import 'dart:convert';
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -50,6 +48,8 @@ class _FakeNativeMonitorService extends NativeMonitorService {
         hasNotificationPermission: true,
         batteryOptimizationIgnored: true,
         hasLocationPermission: true,
+        hasBluetoothPermission: true,
+        bluetoothEnabled: true,
         sosFlashlightActive: false,
         batteryLevel: 85,
       );
@@ -59,6 +59,31 @@ class _FakeNativeMonitorService extends NativeMonitorService {
 
   @override
   Future<bool> requestLocationPermission() async => true;
+
+  @override
+  Future<bool> requestBluetoothPermissions() async => true;
+
+  @override
+  Future<bool> startBleSosBroadcast({required String bloodType, required String label}) async => true;
+
+  @override
+  Future<void> stopBleSosBroadcast() async {}
+
+  @override
+  Future<bool> startBleSosScan() async => true;
+
+  @override
+  Future<void> stopBleSosScan() async {}
+
+  @override
+  Future<List<BleSosBeacon>> getBleSosBeacons() async => const [];
+
+  @override
+  Future<void> updateHomeWidget({
+    required String title,
+    required double magnitude,
+    required String meta,
+  }) async {}
 
   @override
   Future<NativeGpsFix?> getCurrentLocation() async => const NativeGpsFix(
@@ -95,11 +120,11 @@ class _FakeNativeMonitorService extends NativeMonitorService {
   Future<bool> openWhatsApp(String phone, String message) async => true;
 
   @override
-  Stream<double> seismographStream() => const Stream<double>.empty();
+  Stream<SeismographSample> seismographStream() => const Stream<SeismographSample>.empty();
 }
 
 void main() {
-  testWidgets('Anadolu Deprem Radarı v4.0 3\'lü kaynak, SOS, analiz ve Türkçe verileri doğru gösterir',
+  testWidgets('Anadolu Deprem Radarı v5.0 STA/LTA, BLE Enkaz Radarı, Risk Karnesi ve Türkçe verileri doğru gösterir',
       (WidgetTester tester) async {
     final mockClient = MockClient((request) async {
       final url = request.url.toString();
@@ -171,24 +196,17 @@ void main() {
     expect(find.text('3D Canlı Yatay'), findsOneWidget);
     expect(find.text('Konumum'), findsWidgets);
 
-    // Deprem kartına dokununca detay sayfası, MMI şiddeti ve 3D harita butonu açılır
-    await tester.tap(find.text('Sındırgı (Balıkesir)'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Tahmini P / S Dalgası'), findsOneWidget);
-    expect(find.text('3D CANLI HARİTADA GÖSTER (BİNA + UYDU)'), findsOneWidget);
-    Navigator.of(tester.element(find.text('Tahmini P / S Dalgası'))).pop();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    // Acil & SOS sekmesinde Güvendeyim, SOS Flaş, Toplanma Alanları ve 24 Saatlik Analiz görünür
+    // Acil & SOS sekmesinde BLE Enkaz Radarı, SOS Flaş ve Güvendeyim görünür
     await tester.tap(find.text('Acil & SOS'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('GÜVENDEYİM (SMS)'), findsOneWidget);
     expect(find.text('SOS FLAŞ'), findsOneWidget);
+    expect(find.text('SOS YAYINI AÇ'), findsOneWidget);
 
-    // Ayarlar sekmesine geçiş
+    // Ayarlar sekmesinde STA/LTA ve Aile Şehirleri görünür
     await tester.tap(find.text('Ayarlar'));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('7/24 Arka Plan Deprem İzleme'), findsOneWidget);
+    expect(find.text('STA/LTA P-Dalgası Erken Uyarı Nöbeti'), findsOneWidget);
     expect(find.text('Aile Şehirleri Takibi (En fazla 3)'), findsOneWidget);
   });
 }

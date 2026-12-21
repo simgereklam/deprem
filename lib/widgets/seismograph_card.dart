@@ -6,6 +6,8 @@ import '../theme/radar_theme.dart';
 class SeismographCard extends StatelessWidget {
   final List<double> samples;
   final double currentG;
+  final double staLtaRatio;
+  final bool isStationary;
   final bool nightGuardEnabled;
   final double thresholdG;
   final ValueChanged<bool> onToggleNightGuard;
@@ -14,6 +16,8 @@ class SeismographCard extends StatelessWidget {
     super.key,
     required this.samples,
     required this.currentG,
+    this.staLtaRatio = 1.0,
+    this.isStationary = false,
     required this.nightGuardEnabled,
     required this.thresholdG,
     required this.onToggleNightGuard,
@@ -21,17 +25,20 @@ class SeismographCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isShaking = currentG >= thresholdG;
+    final isPWaveAlert = isStationary && staLtaRatio >= 3.2 && currentG >= thresholdG * 0.65;
+    final isShaking = currentG >= thresholdG || isPWaveAlert;
     final statusColor = isShaking
         ? RadarColors.criticalRed
         : currentG >= thresholdG * 0.45
             ? RadarColors.warningAmber
             : RadarColors.liveGreen;
-    final statusText = isShaking
-        ? 'SARSINTI ALGILANDI!'
-        : currentG >= thresholdG * 0.45
-            ? 'HAFİF TİTREŞİM'
-            : 'SAKİN';
+    final statusText = isPWaveAlert
+        ? 'P-DALGASI!'
+        : isShaking
+            ? 'SARSINTI!'
+            : currentG >= thresholdG * 0.45
+                ? 'TİTREŞİM'
+                : 'SAKİN';
 
     return Material(
       color: RadarColors.surface,
@@ -54,9 +61,9 @@ class SeismographCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    'Canlı Donanım Sismografı',
+                    'STA/LTA P-Dalgası Sismografı',
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w800,
                       color: RadarColors.textPrimary,
                     ),
@@ -80,7 +87,29 @@ class SeismographCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Text(
+                  'STA/LTA Oranı: ${staLtaRatio.toStringAsFixed(1)}x',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: staLtaRatio >= 3.2 ? RadarColors.criticalRed : RadarColors.infoCyan,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  isStationary ? '● Masa Üstünde Sabit (Hazır)' : '○ Hareketli (Filtreli)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isStationary ? RadarColors.liveGreen : RadarColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             SizedBox(
               height: 76,
               width: double.infinity,
@@ -100,11 +129,11 @@ class SeismographCard extends StatelessWidget {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
-                'Gece Sarsıntı Nöbeti (0 sn Yerel Algılama)',
+                'P-Dalgası Erken Uyarı Nöbeti (İnternetsiz)',
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
               ),
               subtitle: const Text(
-                'Telefon masada sabitken sürekli sarsıntı algılarsa API beklemeden alarm çalar',
+                'Telefon sabitken dikey P-dalgasını yakalayıp yıkıcı S-dalgasından 2–8 sn önce siren çalar',
                 style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
               ),
               value: nightGuardEnabled,

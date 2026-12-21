@@ -59,8 +59,12 @@ class MainActivity : FlutterActivity() {
     private var sosTorchRunning = false
     private var sosTorchThread: Thread? = null
 
+    // İnternetsiz Bluetooth BLE Enkaz SOS Yayıncı & Tarayıcı
+    private lateinit var bleSosManager: BleSosManager
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        bleSosManager = BleSosManager(applicationContext)
         initTts()
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MONITOR_CHANNEL)
@@ -87,6 +91,7 @@ class MainActivity : FlutterActivity() {
                             .putFloat("alarmRadiusKm", (call.argument<Double>("alarmRadiusKm") ?: 300.0).toFloat())
                             .putBoolean("nightGuardEnabled", call.argument<Boolean>("nightGuardEnabled") ?: false)
                             .putFloat("nightGuardThresholdG", (call.argument<Double>("nightGuardThresholdG") ?: 0.30).toFloat())
+                            .putBoolean("nightGuardChargingOnly", call.argument<Boolean>("nightGuardChargingOnly") ?: false)
                             .putString("familyCitiesJson", call.argument<String>("familyCitiesJson") ?: "[]")
                             .apply()
 
@@ -120,6 +125,10 @@ class MainActivity : FlutterActivity() {
                                 "hasNotificationPermission" to hasNotificationPermission(),
                                 "batteryOptimizationIgnored" to isIgnoringBatteryOptimizations(),
                                 "hasLocationPermission" to hasLocationPermission(),
+                                "hasBluetoothPermission" to bleSosManager.hasBluetoothPermissions(),
+                                "bluetoothEnabled" to bleSosManager.isBluetoothEnabled(),
+                                "bleBroadcasting" to bleSosManager.isAdvertising,
+                                "bleScanning" to bleSosManager.isScanning,
                                 "sosFlashlightActive" to sosTorchRunning,
                                 "batteryLevel" to readBatteryLevel()
                             )
@@ -134,6 +143,53 @@ class MainActivity : FlutterActivity() {
                     "requestLocationPermission" -> {
                         requestRuntimePermissions()
                         result.success(hasLocationPermission())
+                    }
+
+                    "requestBluetoothPermissions" -> {
+                        requestBluetoothPermissions()
+                        result.success(bleSosManager.hasBluetoothPermissions())
+                    }
+
+                    "startBleSosBroadcast" -> {
+                        if (!bleSosManager.hasBluetoothPermissions()) {
+                            requestBluetoothPermissions()
+                            result.success(false)
+                        } else {
+                            val blood = call.argument<String>("bloodType") ?: "-"
+                            val label = call.argument<String>("label") ?: "SOS"
+                            result.success(bleSosManager.startBroadcast(readBatteryLevel(), blood, label))
+                        }
+                    }
+
+                    "stopBleSosBroadcast" -> {
+                        bleSosManager.stopBroadcast()
+                        result.success(true)
+                    }
+
+                    "startBleSosScan" -> {
+                        if (!bleSosManager.hasBluetoothPermissions()) {
+                            requestBluetoothPermissions()
+                            result.success(false)
+                        } else {
+                            result.success(bleSosManager.startScan())
+                        }
+                    }
+
+                    "stopBleSosScan" -> {
+                        bleSosManager.stopScan()
+                        result.success(true)
+                    }
+
+                    "getBleSosBeacons" -> {
+                        result.success(bleSosManager.getBeaconsList())
+                    }
+
+                    "updateHomeWidget" -> {
+                        val title = call.argument<String>("title") ?: "Anadolu Deprem Radarı"
+                        val mag = call.argument<Double>("mag") ?: 0.0
+                        val meta = call.argument<String>("meta") ?: ""
+                        DepremWidgetProvider.updateLatest(applicationContext, title, mag, meta)
+                        result.success(true)
                     }
 
                     "getCurrentLocation" -> {
@@ -554,6 +610,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun requestBluetoothPermissions() {
+        val needed = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            }
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasLocationPermission()) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (needed.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(needed.toTypedArray(), REQ_PERMISSIONS + 1)
+        }
+    }
+
     private fun hasLocationPermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -571,6 +647,9 @@ class MainActivity : FlutterActivity() {
 
         val grav = floatArrayOf(0f, 0f, 9.81f)
         var lastEmit = 0L
+        var sta = 0.005
+        var lta = 0.005
+        var stillSince = System.currentTimeMillis()
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
@@ -596,7 +675,24 @@ class MainActivity : FlutterActivity() {
                     az = e.values[2] - grav[2]
                 }
                 val g = sqrt((ax * ax + ay * ay + az * az).toDouble()) / 9.81
-                events.success(g)
+                val verticalG = kotlin.math.abs(az.toDouble()) / 9.81
+                val sampleEnergy = g.coerceAtLeast(0.002)
+                sta = 0.28 * sampleEnergy + 0.72 * sta
+                lta = 0.03 * sampleEnergy + 0.97 * lta
+                val staLta = (sta / lta.coerceAtLeast(0.003)).coerceIn(0.0, 20.0)
+                if (g > 0.09) {
+                    stillSince = now
+                }
+                val isStationary = (now - stillSince) >= 4000L
+
+                events.success(
+                    mapOf(
+                        "g" to g,
+                        "verticalG" to verticalG,
+                        "staLta" to staLta,
+                        "stationary" to isStationary
+                    )
+                )
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -645,6 +741,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         setSosFlashlight(false)
+        if (::bleSosManager.isInitialized) {
+            bleSosManager.release()
+        }
         stopSpeaking()
         try {
             tts?.shutdown()

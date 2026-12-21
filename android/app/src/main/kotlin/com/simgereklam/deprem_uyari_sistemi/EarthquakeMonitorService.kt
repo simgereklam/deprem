@@ -92,6 +92,12 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
     private var lastSensorAlarmMs: Long = 0L
     private var sensorActive = false
 
+    // Gerçek STA/LTA (Short-Term / Long-Term Average) Dikey P-Dalgası Erken Uyarı Durumu
+    private var staEnergy = 0.004
+    private var ltaEnergy = 0.004
+    private var stationarySinceMs = 0L
+    private var lastStaLtaSampleMs = 0L
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
@@ -318,7 +324,28 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         val radiusKm = prefs.getFloat("alarmRadiusKm", 300f).toDouble()
         val cityLat = prefs.getFloat("cityLat", 41.0082f).toDouble()
         val cityLon = prefs.getFloat("cityLon", 28.9784f).toDouble()
+        val cityLabel = prefs.getString("cityName", "İstanbul") ?: "İstanbul"
         val familyCities = parseFamilyCities(prefs.getString("familyCitiesJson", "[]") ?: "[]")
+
+        // Ana Ekran Widget'ını en son depremle canlı güncelle
+        val latest = combined.first()
+        val latestDist = haversineKm(latest.lat, latest.lon, cityLat, cityLon).toInt()
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Europe/Istanbul")
+        }
+        val widgetMeta = String.format(
+            Locale.forLanguageTag("tr-TR"),
+            "Derinlik: %.1f km • %s: %d km • %s • %s",
+            latest.depthKm,
+            cityLabel,
+            latestDist,
+            timeFmt.format(java.util.Date(latest.eventMs)),
+            latest.providerLabel
+        )
+        try {
+            DepremWidgetProvider.updateLatest(applicationContext, latest.title, latest.mag, widgetMeta)
+        } catch (_: Exception) {
+        }
 
         if (!hasSeededHistory) {
             for (q in combined) {
@@ -524,6 +551,10 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent?) {
         val e = event ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastStaLtaSampleMs < 20L) return
+        lastStaLtaSampleMs = now
+
         val ax: Float
         val ay: Float
         val az: Float
@@ -541,30 +572,77 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             az = e.values[2] - gravity[2]
         }
 
-        val gForce = sqrt((ax * ax + ay * ay + az * az).toDouble()) / 9.81
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val sensitivityG = prefs.getFloat("nightGuardThresholdG", 0.30f).toDouble()
-        val now = System.currentTimeMillis()
+        if (prefs.getBoolean("nightGuardChargingOnly", false) && !isDeviceCharging()) {
+            shakeStartMs = 0L
+            stationarySinceMs = now
+            return
+        }
 
-        if (gForce >= sensitivityG) {
+        val gForce = sqrt((ax * ax + ay * ay + az * az).toDouble()) / 9.81
+        val verticalG = kotlin.math.abs(az.toDouble()) / 9.81
+        val sensitivityG = prefs.getFloat("nightGuardThresholdG", 0.30f).toDouble()
+
+        // STA (~0.35 sn) / LTA (~4.0 sn) sismoloji enerji oranı
+        val energy = gForce.coerceAtLeast(0.002)
+        staEnergy = 0.25 * energy + 0.75 * staEnergy
+        ltaEnergy = 0.025 * energy + 0.975 * ltaEnergy
+        val staLtaRatio = staEnergy / ltaEnergy.coerceAtLeast(0.003)
+
+        // Telefon masa üstünde en az 6 saniye sabit kaldıktan sonra P-dalgası erken uyarısı kurulur
+        if (stationarySinceMs == 0L) stationarySinceMs = now
+        val wasStationary = (now - stationarySinceMs) >= 6000L
+
+        val pWaveOnset = wasStationary &&
+            staLtaRatio >= 3.2 &&
+            verticalG >= (sensitivityG * 0.45) &&
+            gForce >= (sensitivityG * 0.65)
+
+        if (pWaveOnset || gForce >= sensitivityG) {
             if (shakeStartMs == 0L) {
                 shakeStartMs = now
-            } else if (now - shakeStartMs >= 1200L && now - lastSensorAlarmMs >= 30000L) {
-                lastSensorAlarmMs = now
-                shakeStartMs = 0L
-                val city = prefs.getString("cityName", "Bulunduğunuz Konum") ?: "Bulunduğunuz Konum"
-                triggerNativeAlarm(
-                    title = "YEREL SARSINTI ALGILANDI ($city)",
-                    magnitude = gForce * 10.0,
-                    depthKm = 0.0,
-                    distanceKm = 0.0,
-                    provider = "Cihaz Sensörü",
-                    isLocalSensor = true,
-                    familyAlertNote = null
-                )
+            } else {
+                // P-dalgası başlangıcı 450 ms sürerse (2-8 sn erken uyarı!) veya genel sarsıntı 1100 ms sürerse alarm ver
+                val requiredMs = if (pWaveOnset) 450L else 1100L
+                if (now - shakeStartMs >= requiredMs && now - lastSensorAlarmMs >= 30000L) {
+                    lastSensorAlarmMs = now
+                    shakeStartMs = 0L
+                    stationarySinceMs = now
+                    val city = prefs.getString("cityName", "Bulunduğunuz Konum") ?: "Bulunduğunuz Konum"
+                    val label = if (pWaveOnset) {
+                        "P-DALGASI ERKEN UYARISI! ($city)"
+                    } else {
+                        "YEREL SARSINTI ALGILANDI ($city)"
+                    }
+                    triggerNativeAlarm(
+                        title = label,
+                        magnitude = gForce * 10.0,
+                        depthKm = 0.0,
+                        distanceKm = 0.0,
+                        provider = if (pWaveOnset) "STA/LTA P-Dalgası" else "Cihaz Sensörü",
+                        isLocalSensor = true,
+                        familyAlertNote = null
+                    )
+                }
             }
         } else {
             shakeStartMs = 0L
+            if (gForce > 0.12) {
+                stationarySinceMs = now
+            }
+        }
+    }
+
+    private fun isDeviceCharging(): Boolean {
+        return try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                bm?.isCharging == true
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            true
         }
     }
 

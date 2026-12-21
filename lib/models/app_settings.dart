@@ -22,7 +22,44 @@ class EmergencyContact {
   }
 }
 
-/// Kullanıcı tercihleri, 7/24 arka plan izleme, canlı GPS, aile şehirleri ve acil kişiler.
+/// Acil durum tıbbi kimlik bilgisi (cihazda çevrimdışı saklanır).
+class EmergencyMedicalProfile {
+  final String fullName;
+  final String bloodType;
+  final String allergies;
+  final String medications;
+
+  const EmergencyMedicalProfile({
+    this.fullName = '',
+    this.bloodType = '',
+    this.allergies = '',
+    this.medications = '',
+  });
+
+  bool get isEmpty =>
+      fullName.trim().isEmpty &&
+      bloodType.trim().isEmpty &&
+      allergies.trim().isEmpty &&
+      medications.trim().isEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'fullName': fullName,
+        'bloodType': bloodType,
+        'allergies': allergies,
+        'medications': medications,
+      };
+
+  factory EmergencyMedicalProfile.fromJson(Map<String, dynamic> json) {
+    return EmergencyMedicalProfile(
+      fullName: (json['fullName'] ?? '').toString(),
+      bloodType: (json['bloodType'] ?? '').toString(),
+      allergies: (json['allergies'] ?? '').toString(),
+      medications: (json['medications'] ?? '').toString(),
+    );
+  }
+}
+
+/// Kullanıcı tercihleri, 7/24 arka plan izleme, canlı GPS, STA/LTA, tıbbi kimlik ve deprem çantası.
 class AppSettings {
   final EarthquakeProvider provider;
   final double minDisplayMagnitude;
@@ -41,8 +78,11 @@ class AppSettings {
   final bool backgroundMonitorEnabled;
   final bool nightGuardEnabled;
   final double nightGuardThresholdG;
+  final bool nightGuardChargingOnly;
   final List<String> familyCityNames;
   final List<EmergencyContact> emergencyContacts;
+  final EmergencyMedicalProfile medicalProfile;
+  final List<String> checkedKitItems;
 
   const AppSettings({
     this.provider = EarthquakeProvider.allFast,
@@ -62,8 +102,11 @@ class AppSettings {
     this.backgroundMonitorEnabled = true,
     this.nightGuardEnabled = false,
     this.nightGuardThresholdG = 0.30,
+    this.nightGuardChargingOnly = false,
     this.familyCityNames = const [],
     this.emergencyContacts = const [],
+    this.medicalProfile = const EmergencyMedicalProfile(),
+    this.checkedKitItems = const [],
   });
 
   TurkishCity get selectedCity => TurkishCities.findByName(selectedCityName);
@@ -99,8 +142,11 @@ class AppSettings {
     bool? backgroundMonitorEnabled,
     bool? nightGuardEnabled,
     double? nightGuardThresholdG,
+    bool? nightGuardChargingOnly,
     List<String>? familyCityNames,
     List<EmergencyContact>? emergencyContacts,
+    EmergencyMedicalProfile? medicalProfile,
+    List<String>? checkedKitItems,
   }) {
     return AppSettings(
       provider: provider ?? this.provider,
@@ -120,8 +166,11 @@ class AppSettings {
       backgroundMonitorEnabled: backgroundMonitorEnabled ?? this.backgroundMonitorEnabled,
       nightGuardEnabled: nightGuardEnabled ?? this.nightGuardEnabled,
       nightGuardThresholdG: nightGuardThresholdG ?? this.nightGuardThresholdG,
+      nightGuardChargingOnly: nightGuardChargingOnly ?? this.nightGuardChargingOnly,
       familyCityNames: familyCityNames ?? this.familyCityNames,
       emergencyContacts: emergencyContacts ?? this.emergencyContacts,
+      medicalProfile: medicalProfile ?? this.medicalProfile,
+      checkedKitItems: checkedKitItems ?? this.checkedKitItems,
     );
   }
 }

@@ -22,13 +22,18 @@ class SettingsService {
   static const _kBackgroundEnabled = 'radar_background_enabled';
   static const _kNightGuardEnabled = 'radar_night_guard_enabled';
   static const _kNightGuardThresholdG = 'radar_night_guard_threshold_g';
+  static const _kNightGuardChargingOnly = 'radar_night_guard_charging_only';
   static const _kFamilyCities = 'radar_family_cities';
   static const _kEmergencyContacts = 'radar_emergency_contacts';
+  static const _kMedicalProfile = 'radar_medical_profile';
+  static const _kCheckedKitItems = 'radar_checked_kit_items';
 
   Future<AppSettings> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final familyCities = prefs.getStringList(_kFamilyCities) ?? const [];
+      final checkedKit = prefs.getStringList(_kCheckedKitItems) ?? const [];
+
       final contacts = <EmergencyContact>[];
       final rawContacts = prefs.getString(_kEmergencyContacts);
       if (rawContacts != null && rawContacts.isNotEmpty) {
@@ -38,6 +43,15 @@ class SettingsService {
             final parsed = EmergencyContact.tryFromJson(item);
             if (parsed != null) contacts.add(parsed);
           }
+        }
+      }
+
+      var medical = const EmergencyMedicalProfile();
+      final rawMedical = prefs.getString(_kMedicalProfile);
+      if (rawMedical != null && rawMedical.isNotEmpty) {
+        final decoded = json.decode(rawMedical);
+        if (decoded is Map<String, dynamic>) {
+          medical = EmergencyMedicalProfile.fromJson(decoded);
         }
       }
 
@@ -59,8 +73,11 @@ class SettingsService {
         backgroundMonitorEnabled: prefs.getBool(_kBackgroundEnabled) ?? true,
         nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? false,
         nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.30,
+        nightGuardChargingOnly: prefs.getBool(_kNightGuardChargingOnly) ?? false,
         familyCityNames: familyCities,
         emergencyContacts: contacts,
+        medicalProfile: medical,
+        checkedKitItems: checkedKit,
       );
     } catch (_) {
       return const AppSettings();
@@ -73,6 +90,7 @@ class SettingsService {
       final contactsJson = json.encode(
         settings.emergencyContacts.map((c) => c.toJson()).toList(),
       );
+      final medicalJson = json.encode(settings.medicalProfile.toJson());
       await Future.wait([
         prefs.setString(_kProvider, settings.provider.apiKey),
         prefs.setDouble(_kMinMag, settings.minDisplayMagnitude),
@@ -97,11 +115,12 @@ class SettingsService {
         prefs.setBool(_kBackgroundEnabled, settings.backgroundMonitorEnabled),
         prefs.setBool(_kNightGuardEnabled, settings.nightGuardEnabled),
         prefs.setDouble(_kNightGuardThresholdG, settings.nightGuardThresholdG),
+        prefs.setBool(_kNightGuardChargingOnly, settings.nightGuardChargingOnly),
         prefs.setStringList(_kFamilyCities, settings.familyCityNames),
         prefs.setString(_kEmergencyContacts, contactsJson),
+        prefs.setString(_kMedicalProfile, medicalJson),
+        prefs.setStringList(_kCheckedKitItems, settings.checkedKitItems),
       ]);
-    } catch (_) {
-      // Test ortamı veya depolama kısıtı durumunda sessizce devam et.
-    }
+    } catch (_) {}
   }
 }

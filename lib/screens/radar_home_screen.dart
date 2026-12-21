@@ -9,6 +9,7 @@ import '../models/earthquake.dart';
 import '../models/turkish_cities.dart';
 import '../services/alarm_service.dart';
 import '../services/earthquake_service.dart';
+import '../services/emsc_websocket_service.dart';
 import '../services/native_monitor_service.dart';
 import '../services/settings_service.dart';
 import '../services/shelter_service.dart';
@@ -20,7 +21,7 @@ import 'emergency_tools_tab.dart';
 import 'fullscreen_map_screen.dart';
 import 'settings_tab.dart';
 
-/// Anadolu Deprem Radarı v4.0 ana kontrol ekranı.
+/// Anadolu Deprem Radarı v5.0 ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
 class RadarHomeScreen extends StatefulWidget {
   final EarthquakeService? earthquakeService;
   final SettingsService? settingsService;
@@ -50,6 +51,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   late final AlarmService _alarmService;
   late final NativeMonitorService _nativeMonitor;
   late final ShelterService _shelterService;
+  EmscWebSocketService? _emscWs;
   late final bool _ownsEarthquakeService;
   late final bool _ownsAlarmService;
   late final bool _ownsShelterService;
@@ -66,6 +68,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   EarthquakeProvider _activeProvider = EarthquakeProvider.allFast;
   List<String> _activeSources = [];
   bool _usedFallback = false;
+  bool _wsConnected = false;
   DateTime? _lastUpdatedUtc;
   String? _errorMessage;
   bool _isInitialLoading = true;
@@ -78,11 +81,20 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   String _searchQuery = '';
   bool _isWhistlePlaying = false;
   bool _isSosFlashActive = false;
+  bool _isBleBroadcasting = false;
+  bool _isBleScanning = false;
+  List<BleSosBeacon> _bleBeacons = const [];
+  Timer? _blePollTimer;
   bool _alertDialogOpen = false;
 
+  // Canlı STA/LTA donanım sismografı verisi
   final List<double> _seismographSamples = List<double>.filled(60, 0.0, growable: true);
   double _currentG = 0.0;
-  StreamSubscription<double>? _seismographSub;
+  double _staLtaRatio = 1.0;
+  bool _isStationary = false;
+  StreamSubscription<SeismographSample>? _seismographSub;
+  StreamSubscription<Earthquake>? _wsQuakeSub;
+  StreamSubscription<bool>? _wsStatusSub;
 
   bool _hasSeededHistory = false;
   final Set<String> _seenIds = <String>{};
@@ -108,6 +120,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
     _bootstrap();
     _startSeismographListener();
+    if (widget.enableNetworkTiles) {
+      _startEmscWebSocket();
+    }
   }
 
   @override
@@ -120,16 +135,56 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     }
   }
 
+  void _startEmscWebSocket() {
+    final ws = EmscWebSocketService();
+    _emscWs = ws;
+    _wsStatusSub = ws.connectionStatus.listen((connected) {
+      if (mounted) setState(() => _wsConnected = connected);
+    });
+    _wsQuakeSub = ws.earthquakes.listen(_handleLiveWebSocketQuake);
+    ws.start();
+  }
+
+  void _handleLiveWebSocketQuake(Earthquake eq) {
+    if (!mounted) return;
+    final duplicate = _allEarthquakes.any((existing) {
+      final dtSec = existing.dateTime.difference(eq.dateTime).inSeconds.abs();
+      return dtSec <= 90 &&
+          existing.distanceKmTo(eq.latitude, eq.longitude) <= 35.0 &&
+          (existing.magnitude - eq.magnitude).abs() <= 0.6;
+    });
+    if (duplicate) return;
+
+    final isNew = _seenIds.add(eq.id);
+    setState(() {
+      _allEarthquakes = [eq, ..._allEarthquakes]
+        ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
+      _lastUpdatedUtc = DateTime.now().toUtc();
+    });
+    _syncLatestToHomeWidget(eq);
+
+    final ageMin = DateTime.now().toUtc().difference(eq.dateTime.toUtc()).inMinutes;
+    if (isNew && _hasSeededHistory && ageMin <= 15 && _shouldTriggerAlarm(eq)) {
+      _triggerEmergencyAlert(
+        eq,
+        isTest: false,
+        familyAlertNote: _matchFamilyAlertNote(eq),
+      );
+    }
+  }
+
   void _startSeismographListener() {
     _seismographSub = _nativeMonitor.seismographStream().listen(
-      (gForce) {
+      (sample) {
         if (!mounted) return;
         setState(() {
-          _currentG = gForce;
+          _currentG = sample.gForce;
+          _staLtaRatio = sample.staLtaRatio;
+          _isStationary = sample.isStationary;
           if (_seismographSamples.length >= 60) {
             _seismographSamples.removeAt(0);
           }
-          _seismographSamples.add(gForce);
+          _seismographSamples.add(sample.gForce);
         });
       },
       onError: (_) {},
@@ -161,6 +216,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     setState(() {
       _monitorStatus = status;
       _isSosFlashActive = status.sosFlashlightActive;
+      _isBleBroadcasting = status.bleBroadcasting;
+      _isBleScanning = status.bleScanning;
     });
   }
 
@@ -244,16 +301,34 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
+    _blePollTimer?.cancel();
     _seismographSub?.cancel();
+    _wsQuakeSub?.cancel();
+    _wsStatusSub?.cancel();
+    _emscWs?.dispose();
     _radarController.dispose();
     _searchController.dispose();
-    if (_isSosFlashActive) {
-      _nativeMonitor.setSosFlashlight(false);
-    }
+    if (_isSosFlashActive) _nativeMonitor.setSosFlashlight(false);
+    if (_isBleBroadcasting) _nativeMonitor.stopBleSosBroadcast();
+    if (_isBleScanning) _nativeMonitor.stopBleSosScan();
     if (_ownsEarthquakeService) _earthquakeService.dispose();
     if (_ownsAlarmService) _alarmService.dispose();
     if (_ownsShelterService) _shelterService.dispose();
     super.dispose();
+  }
+
+  void _syncLatestToHomeWidget(Earthquake eq) {
+    final dist = eq
+        .distanceKmTo(_settings.effectiveLatitude, _settings.effectiveLongitude)
+        .round();
+    final locLabel = _settings.hasLiveGps ? 'Konumunuz' : _settings.selectedCity.name;
+    final meta =
+        'Derinlik: ${eq.depthKm.toStringAsFixed(1)} km • $locLabel: $dist km • ${eq.formattedTime} • ${eq.providerLabel}';
+    _nativeMonitor.updateHomeWidget(
+      title: eq.title,
+      magnitude: eq.magnitude,
+      meta: meta,
+    );
   }
 
   Future<void> _refreshData() async {
@@ -297,6 +372,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         _errorMessage = null;
         _isInitialLoading = false;
       });
+
+      if (result.earthquakes.isNotEmpty) {
+        _syncLatestToHomeWidget(result.earthquakes.first);
+      }
 
       if (alarmCandidate != null) {
         _triggerEmergencyAlert(
@@ -422,10 +501,17 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     final battery = await _nativeMonitor.getBatteryLevel();
     final batteryText = battery >= 0 ? ' • Pil: %$battery' : '';
     final mapUrl = 'https://maps.google.com/?q=${lat.toStringAsFixed(5)},${lon.toStringAsFixed(5)}';
+    final med = _settings.medicalProfile;
+    final medParts = <String>[
+      if (med.bloodType.isNotEmpty) 'Kan: ${med.bloodType}',
+      if (med.allergies.isNotEmpty) 'Alerji: ${med.allergies}',
+      if (med.medications.isNotEmpty) 'İlaç: ${med.medications}',
+    ];
+    final medLine = medParts.isNotEmpty ? '\nTıbbi Bilgi: ${medParts.join(" • ")}' : '';
 
     if (isHelp) {
       return 'ACİL YARDIM LAZIM! Deprem sonrası yardım bekliyorum.\n'
-          'Konumum (${_settings.effectiveLocationLabel}): $mapUrl$batteryText\n'
+          'Konumum (${_settings.effectiveLocationLabel}): $mapUrl$batteryText$medLine\n'
           '(Anadolu Deprem Radarı SOS)';
     }
     return 'GÜVENDEYİM, durumum iyi. Merak etmeyin.\n'
@@ -444,6 +530,47 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         ? _settings.emergencyContacts.first.phone
         : '';
     await _nativeMonitor.openWhatsApp(phone, msg);
+  }
+
+  Future<void> _toggleBleBroadcast() async {
+    if (_isBleBroadcasting) {
+      await _nativeMonitor.stopBleSosBroadcast();
+      if (mounted) setState(() => _isBleBroadcasting = false);
+      return;
+    }
+    final med = _settings.medicalProfile;
+    final ok = await _nativeMonitor.startBleSosBroadcast(
+      bloodType: med.bloodType.isNotEmpty ? med.bloodType : '-',
+      label: med.fullName.isNotEmpty ? med.fullName : 'SOS',
+    );
+    await _refreshNativeStatus();
+    if (mounted) setState(() => _isBleBroadcasting = ok);
+  }
+
+  Future<void> _toggleBleScan() async {
+    if (_isBleScanning) {
+      _blePollTimer?.cancel();
+      await _nativeMonitor.stopBleSosScan();
+      if (mounted) {
+        setState(() {
+          _isBleScanning = false;
+          _bleBeacons = const [];
+        });
+      }
+      return;
+    }
+    final ok = await _nativeMonitor.startBleSosScan();
+    await _refreshNativeStatus();
+    if (!mounted) return;
+    setState(() => _isBleScanning = ok);
+    if (ok) {
+      _blePollTimer?.cancel();
+      _blePollTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+        if (!mounted || !_isBleScanning) return;
+        final list = await _nativeMonitor.getBleSosBeacons();
+        if (mounted) setState(() => _bleBeacons = list);
+      });
+    }
   }
 
   Future<void> _triggerEmergencyAlert(
@@ -603,6 +730,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   }
 
   String get _providerBadgeLabel {
+    if (_wsConnected) return 'WS Canlı';
     if (_activeProvider == EarthquakeProvider.allFast && _activeSources.isNotEmpty) {
       return '${_activeSources.length} Kaynak';
     }
@@ -631,7 +759,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 ),
                 Text(
                   _settings.backgroundMonitorEnabled
-                      ? '7/24 Korumalı • v4.0 Ultra-HD'
+                      ? '7/24 Korumalı • v5.0 Pro'
                       : 'Türkiye Anlık Deprem Takibi',
                   style: TextStyle(
                     fontSize: 10.5,
@@ -651,13 +779,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(
               color: (_errorMessage == null
-                      ? RadarColors.liveGreen
+                      ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
                       : RadarColors.warningAmber)
                   .withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: (_errorMessage == null
-                        ? RadarColors.liveGreen
+                        ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
                         : RadarColors.warningAmber)
                     .withValues(alpha: 0.5),
               ),
@@ -666,10 +794,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  _errorMessage == null ? Icons.wifi_tethering : Icons.wifi_off,
+                  _errorMessage == null
+                      ? (_wsConnected ? Icons.bolt_rounded : Icons.wifi_tethering)
+                      : Icons.wifi_off,
                   size: 13,
                   color: _errorMessage == null
-                      ? RadarColors.liveGreen
+                      ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
                       : RadarColors.warningAmber,
                 ),
                 const SizedBox(width: 4),
@@ -679,7 +809,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: _errorMessage == null
-                        ? RadarColors.liveGreen
+                        ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
                         : RadarColors.warningAmber,
                   ),
                 ),
@@ -705,8 +835,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           EmergencyToolsTab(
             isWhistlePlaying: _isWhistlePlaying,
             isSosFlashActive: _isSosFlashActive,
+            isBleBroadcasting: _isBleBroadcasting,
+            isBleScanning: _isBleScanning,
+            bleBeacons: _bleBeacons,
             onToggleWhistle: _toggleWhistle,
             onToggleSosFlash: _toggleSosFlash,
+            onToggleBleBroadcast: _toggleBleBroadcast,
+            onToggleBleScan: _toggleBleScan,
             onTestAlarm: _handleTestAlarm,
             onTestNativeAlarm: _handleTestNativeAlarm,
             onStopNativeAlarm: _handleStopNativeAlarm,
@@ -716,13 +851,26 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             nightGuardThresholdG: _settings.nightGuardThresholdG,
             seismographSamples: _seismographSamples,
             currentG: _currentG,
+            staLtaRatio: _staLtaRatio,
+            isStationary: _isStationary,
+            effectiveLat: _settings.effectiveLatitude,
+            effectiveLon: _settings.effectiveLongitude,
+            effectiveLocationLabel: _settings.effectiveLocationLabel,
             earthquakes: _allEarthquakes,
             familyCities: _settings.familyCities,
             emergencyContacts: _settings.emergencyContacts,
+            medicalProfile: _settings.medicalProfile,
+            checkedKitItems: _settings.checkedKitItems,
             nearbyShelters: _nearbyShelters,
             isLoadingShelters: _isLoadingShelters,
             onToggleNightGuard: (enabled) => _updateSettings(
               _settings.copyWith(nightGuardEnabled: enabled),
+            ),
+            onSaveMedicalProfile: (profile) => _updateSettings(
+              _settings.copyWith(medicalProfile: profile),
+            ),
+            onUpdateKitItems: (items) => _updateSettings(
+              _settings.copyWith(checkedKitItems: items),
             ),
             onRequestNotificationPermission: () async {
               await _nativeMonitor.requestNotificationPermission();
@@ -776,7 +924,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           NavigationDestination(
             icon: Icon(
               Icons.health_and_safety_outlined,
-              color: (_isWhistlePlaying || _isSosFlashActive) ? RadarColors.criticalRed : null,
+              color: (_isWhistlePlaying || _isSosFlashActive || _isBleBroadcasting)
+                  ? RadarColors.criticalRed
+                  : null,
             ),
             selectedIcon: const Icon(Icons.health_and_safety_rounded),
             label: 'Acil & SOS',

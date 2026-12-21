@@ -6,15 +6,23 @@ import '../models/turkish_cities.dart';
 import '../services/native_monitor_service.dart';
 import '../services/shelter_service.dart';
 import '../theme/radar_theme.dart';
+import '../widgets/ble_enkaz_radar_card.dart';
+import '../widgets/fault_risk_card.dart';
+import '../widgets/medical_and_kit_card.dart';
 import '../widgets/seismic_analytics_card.dart';
 import '../widgets/seismograph_card.dart';
 
-/// Deprem düdüğü, SOS Mors Flaş, tek tuşla aile mesajı, toplanma alanları, sismograf ve analiz sekmesi.
+/// Deprem düdüğü, SOS Mors Flaş, BLE Enkaz Radarı, Risk Karnesi, Tıbbi Kimlik, Çanta ve Sismograf sekmesi.
 class EmergencyToolsTab extends StatefulWidget {
   final bool isWhistlePlaying;
   final bool isSosFlashActive;
+  final bool isBleBroadcasting;
+  final bool isBleScanning;
+  final List<BleSosBeacon> bleBeacons;
   final VoidCallback onToggleWhistle;
   final VoidCallback onToggleSosFlash;
+  final VoidCallback onToggleBleBroadcast;
+  final VoidCallback onToggleBleScan;
   final VoidCallback onTestAlarm;
   final VoidCallback onTestNativeAlarm;
   final VoidCallback onStopNativeAlarm;
@@ -24,12 +32,21 @@ class EmergencyToolsTab extends StatefulWidget {
   final double nightGuardThresholdG;
   final List<double> seismographSamples;
   final double currentG;
+  final double staLtaRatio;
+  final bool isStationary;
+  final double effectiveLat;
+  final double effectiveLon;
+  final String effectiveLocationLabel;
   final List<Earthquake> earthquakes;
   final List<TurkishCity> familyCities;
   final List<EmergencyContact> emergencyContacts;
+  final EmergencyMedicalProfile medicalProfile;
+  final List<String> checkedKitItems;
   final List<ShelterPoint> nearbyShelters;
   final bool isLoadingShelters;
   final ValueChanged<bool> onToggleNightGuard;
+  final ValueChanged<EmergencyMedicalProfile> onSaveMedicalProfile;
+  final ValueChanged<List<String>> onUpdateKitItems;
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onRequestBatteryExemption;
   final VoidCallback onRequestLocationPermission;
@@ -44,8 +61,13 @@ class EmergencyToolsTab extends StatefulWidget {
     super.key,
     required this.isWhistlePlaying,
     required this.isSosFlashActive,
+    required this.isBleBroadcasting,
+    required this.isBleScanning,
+    required this.bleBeacons,
     required this.onToggleWhistle,
     required this.onToggleSosFlash,
+    required this.onToggleBleBroadcast,
+    required this.onToggleBleScan,
     required this.onTestAlarm,
     required this.onTestNativeAlarm,
     required this.onStopNativeAlarm,
@@ -55,12 +77,21 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.nightGuardThresholdG,
     required this.seismographSamples,
     required this.currentG,
+    required this.staLtaRatio,
+    required this.isStationary,
+    required this.effectiveLat,
+    required this.effectiveLon,
+    required this.effectiveLocationLabel,
     required this.earthquakes,
     required this.familyCities,
     required this.emergencyContacts,
+    required this.medicalProfile,
+    required this.checkedKitItems,
     required this.nearbyShelters,
     required this.isLoadingShelters,
     required this.onToggleNightGuard,
+    required this.onSaveMedicalProfile,
+    required this.onUpdateKitItems,
     required this.onRequestNotificationPermission,
     required this.onRequestBatteryExemption,
     required this.onRequestLocationPermission,
@@ -356,6 +387,17 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
+        // 2B. İNTERNETSİZ BLUETOOTH BLE ENKAZ RADARI
+        BleEnkazRadarCard(
+          isBroadcasting: widget.isBleBroadcasting,
+          isScanning: widget.isBleScanning,
+          bluetoothEnabled: widget.monitorStatus.bluetoothEnabled,
+          beacons: widget.bleBeacons,
+          onToggleBroadcast: widget.onToggleBleBroadcast,
+          onToggleScan: widget.onToggleBleScan,
+        ),
+        const SizedBox(height: 14),
+
         // 3. EN YAKIN TOPLANMA ALANLARI & HASTANELER (ÇEVRİMDIŞI ÖNBELLEKLİ)
         Material(
           color: RadarColors.surface,
@@ -451,6 +493,24 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
+        // 3B. KONUM FAY RİSK KARNESİ (100% ÇEVRİMDIŞI FAY MESAFE ANALİZİ)
+        FaultRiskCard(
+          latitude: widget.effectiveLat,
+          longitude: widget.effectiveLon,
+          locationLabel: widget.effectiveLocationLabel,
+          nearestShelter: widget.nearbyShelters.isNotEmpty ? widget.nearbyShelters.first : null,
+        ),
+        const SizedBox(height: 14),
+
+        // 3C. ACİL TIBBİ KİMLİK & DEPREM ÇANTASI TAKİPÇİSİ
+        MedicalAndKitCard(
+          profile: widget.medicalProfile,
+          checkedKitItems: widget.checkedKitItems,
+          onSaveProfile: widget.onSaveMedicalProfile,
+          onUpdateKit: widget.onUpdateKitItems,
+        ),
+        const SizedBox(height: 14),
+
         // 4. 24 SAATLİK SİSMİK ANALİZ & DEPREM FIRTINASI RADARI
         SeismicAnalyticsCard(
           earthquakes: widget.earthquakes,
@@ -499,7 +559,7 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
                           ),
                           const SizedBox(height: 2),
                           const Text(
-                            'Kandilli + AFAD + EMSC dinlenir; Türkçe sesli uyarı + siren çalar.',
+                            'Kandilli + AFAD + EMSC WebSocket + STA/LTA P-Dalgası nöbeti aktif.',
                             style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
                           ),
                         ],
@@ -581,10 +641,12 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
-        // 6. CANLI DONANIM SİSMOGRAFI
+        // 6. CANLI STA/LTA P-DALGASI DONANIM SİSMOGRAFI
         SeismographCard(
           samples: widget.seismographSamples,
           currentG: widget.currentG,
+          staLtaRatio: widget.staLtaRatio,
+          isStationary: widget.isStationary,
           nightGuardEnabled: widget.nightGuardEnabled,
           thresholdG: widget.nightGuardThresholdG,
           onToggleNightGuard: widget.onToggleNightGuard,

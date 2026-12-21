@@ -9,6 +9,10 @@ class NativeMonitorStatus {
   final bool hasNotificationPermission;
   final bool batteryOptimizationIgnored;
   final bool hasLocationPermission;
+  final bool hasBluetoothPermission;
+  final bool bluetoothEnabled;
+  final bool bleBroadcasting;
+  final bool bleScanning;
   final bool sosFlashlightActive;
   final int batteryLevel;
 
@@ -17,6 +21,10 @@ class NativeMonitorStatus {
     this.hasNotificationPermission = true,
     this.batteryOptimizationIgnored = false,
     this.hasLocationPermission = false,
+    this.hasBluetoothPermission = false,
+    this.bluetoothEnabled = false,
+    this.bleBroadcasting = false,
+    this.bleScanning = false,
     this.sosFlashlightActive = false,
     this.batteryLevel = -1,
   });
@@ -35,7 +43,41 @@ class NativeGpsFix {
   });
 }
 
-/// Android Kotlin EarthquakeMonitorService, canlı GPS, TTS, SOS Flaş ve SMS köprüsü.
+/// Donanım ivmeölçer STA/LTA canlı örneği.
+class SeismographSample {
+  final double gForce;
+  final double verticalG;
+  final double staLtaRatio;
+  final bool isStationary;
+
+  const SeismographSample({
+    required this.gForce,
+    this.verticalG = 0.0,
+    this.staLtaRatio = 1.0,
+    this.isStationary = false,
+  });
+}
+
+/// Çevrede tespit edilen çevrimdışı Bluetooth BLE SOS sinyali.
+class BleSosBeacon {
+  final String id;
+  final String label;
+  final int battery;
+  final String bloodType;
+  final int rssi;
+  final double distanceMeters;
+
+  const BleSosBeacon({
+    required this.id,
+    required this.label,
+    required this.battery,
+    required this.bloodType,
+    required this.rssi,
+    required this.distanceMeters,
+  });
+}
+
+/// Android Kotlin EarthquakeMonitorService, STA/LTA P-Dalgası, BLE Enkaz Radarı, Widget, TTS ve SMS köprüsü.
 class NativeMonitorService {
   static const MethodChannel _channel = MethodChannel('com.simgereklam.deprem/monitor');
   static const EventChannel _seismographChannel = EventChannel('com.simgereklam.deprem/seismograph');
@@ -62,6 +104,7 @@ class NativeMonitorService {
         'alarmRadiusKm': settings.alarmRadiusKm,
         'nightGuardEnabled': settings.nightGuardEnabled,
         'nightGuardThresholdG': settings.nightGuardThresholdG,
+        'nightGuardChargingOnly': settings.nightGuardChargingOnly,
         'familyCitiesJson': familyCitiesJson,
       });
       return ok ?? false;
@@ -79,6 +122,10 @@ class NativeMonitorService {
         hasNotificationPermission: map['hasNotificationPermission'] != false,
         batteryOptimizationIgnored: map['batteryOptimizationIgnored'] == true,
         hasLocationPermission: map['hasLocationPermission'] == true,
+        hasBluetoothPermission: map['hasBluetoothPermission'] == true,
+        bluetoothEnabled: map['bluetoothEnabled'] == true,
+        bleBroadcasting: map['bleBroadcasting'] == true,
+        bleScanning: map['bleScanning'] == true,
         sosFlashlightActive: map['sosFlashlightActive'] == true,
         batteryLevel: (map['batteryLevel'] as num?)?.toInt() ?? -1,
       );
@@ -103,6 +150,90 @@ class NativeMonitorService {
     } catch (_) {
       return false;
     }
+  }
+
+  Future<bool> requestBluetoothPermissions() async {
+    try {
+      final granted = await _channel.invokeMethod<bool>('requestBluetoothPermissions');
+      return granted ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> startBleSosBroadcast({
+    required String bloodType,
+    required String label,
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startBleSosBroadcast', {
+        'bloodType': bloodType,
+        'label': label,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> stopBleSosBroadcast() async {
+    try {
+      await _channel.invokeMethod<void>('stopBleSosBroadcast');
+    } catch (_) {}
+  }
+
+  Future<bool> startBleSosScan() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startBleSosScan');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> stopBleSosScan() async {
+    try {
+      await _channel.invokeMethod<void>('stopBleSosScan');
+    } catch (_) {}
+  }
+
+  Future<List<BleSosBeacon>> getBleSosBeacons() async {
+    try {
+      final rawList = await _channel.invokeListMethod<dynamic>('getBleSosBeacons');
+      if (rawList == null) return const [];
+      final out = <BleSosBeacon>[];
+      for (final item in rawList) {
+        if (item is Map) {
+          out.add(
+            BleSosBeacon(
+              id: (item['id'] ?? '').toString(),
+              label: (item['label'] ?? 'Enkaz SOS').toString(),
+              battery: (item['battery'] as num?)?.toInt() ?? -1,
+              bloodType: (item['bloodType'] ?? '-').toString(),
+              rssi: (item['rssi'] as num?)?.toInt() ?? -90,
+              distanceMeters: (item['distanceMeters'] as num?)?.toDouble() ?? 10.0,
+            ),
+          );
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> updateHomeWidget({
+    required String title,
+    required double magnitude,
+    required String meta,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('updateHomeWidget', {
+        'title': title,
+        'mag': magnitude,
+        'meta': meta,
+      });
+    } catch (_) {}
   }
 
   Future<NativeGpsFix?> getCurrentLocation() async {
@@ -214,14 +345,22 @@ class NativeMonitorService {
     }
   }
 
-  Stream<double> seismographStream() {
+  Stream<SeismographSample> seismographStream() {
     try {
       return _seismographChannel.receiveBroadcastStream().map((event) {
-        if (event is num) return event.toDouble();
-        return double.tryParse(event.toString()) ?? 0.0;
+        if (event is Map) {
+          return SeismographSample(
+            gForce: (event['g'] as num?)?.toDouble() ?? 0.0,
+            verticalG: (event['verticalG'] as num?)?.toDouble() ?? 0.0,
+            staLtaRatio: (event['staLta'] as num?)?.toDouble() ?? 1.0,
+            isStationary: event['stationary'] == true,
+          );
+        }
+        if (event is num) return SeismographSample(gForce: event.toDouble());
+        return SeismographSample(gForce: double.tryParse(event.toString()) ?? 0.0);
       });
     } catch (_) {
-      return const Stream<double>.empty();
+      return const Stream<SeismographSample>.empty();
     }
   }
 }
