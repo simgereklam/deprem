@@ -9,23 +9,32 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioAttributes
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.net.URLEncoder
+import java.util.Locale
+import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
 /**
  * Flutter arayüzü ile 7/24 Android Deprem İzleme Servisi, Gerçek GPS Konumu,
+ * Türkçe Sesli Uyarı (TTS), SOS Mors Kamera Flaşı, Acil SMS/WhatsApp,
  * 3D Canlı Harita ve Donanım Sismografı köprüsü.
  */
 class MainActivity : FlutterActivity() {
@@ -40,8 +49,19 @@ class MainActivity : FlutterActivity() {
     private var sensorManager: SensorManager? = null
     private var pendingLocationResult: MethodChannel.Result? = null
 
+    // Türkçe Sesli Uyarı (TTS)
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSpeechText: String? = null
+
+    // Kamera Flaşı SOS Mors Kodu (· · · — — — · · ·)
+    @Volatile
+    private var sosTorchRunning = false
+    private var sosTorchThread: Thread? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        initTts()
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MONITOR_CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -54,7 +74,7 @@ class MainActivity : FlutterActivity() {
                         val backgroundEnabled = call.argument<Boolean>("backgroundEnabled") ?: true
                         prefs.edit()
                             .putBoolean("backgroundEnabled", backgroundEnabled)
-                            .putString("provider", call.argument<String>("provider") ?: "kandilli")
+                            .putString("provider", call.argument<String>("provider") ?: "all")
                             .putFloat("alarmThreshold", (call.argument<Double>("alarmThreshold") ?: 4.5).toFloat())
                             .putInt("refreshSeconds", call.argument<Int>("refreshSeconds") ?: 15)
                             .putString("cityName", call.argument<String>("cityName") ?: "İstanbul")
@@ -62,10 +82,12 @@ class MainActivity : FlutterActivity() {
                             .putFloat("cityLon", (call.argument<Double>("cityLon") ?: 28.9784).toFloat())
                             .putBoolean("soundEnabled", call.argument<Boolean>("soundEnabled") ?: true)
                             .putBoolean("vibrationEnabled", call.argument<Boolean>("vibrationEnabled") ?: true)
+                            .putBoolean("voiceAlertEnabled", call.argument<Boolean>("voiceAlertEnabled") ?: true)
                             .putBoolean("onlyNearCity", call.argument<Boolean>("onlyNearCity") ?: false)
                             .putFloat("alarmRadiusKm", (call.argument<Double>("alarmRadiusKm") ?: 300.0).toFloat())
                             .putBoolean("nightGuardEnabled", call.argument<Boolean>("nightGuardEnabled") ?: false)
                             .putFloat("nightGuardThresholdG", (call.argument<Double>("nightGuardThresholdG") ?: 0.30).toFloat())
+                            .putString("familyCitiesJson", call.argument<String>("familyCitiesJson") ?: "[]")
                             .apply()
 
                         val serviceIntent = Intent(this, EarthquakeMonitorService::class.java).apply {
@@ -97,7 +119,9 @@ class MainActivity : FlutterActivity() {
                                 "serviceRunning" to EarthquakeMonitorService.isRunning,
                                 "hasNotificationPermission" to hasNotificationPermission(),
                                 "batteryOptimizationIgnored" to isIgnoringBatteryOptimizations(),
-                                "hasLocationPermission" to hasLocationPermission()
+                                "hasLocationPermission" to hasLocationPermission(),
+                                "sosFlashlightActive" to sosTorchRunning,
+                                "batteryLevel" to readBatteryLevel()
                             )
                         )
                     }
@@ -143,6 +167,7 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "stopNativeAlarm" -> {
+                        stopSpeaking()
                         val intent = Intent(this, EarthquakeMonitorService::class.java).apply {
                             action = EarthquakeMonitorService.ACTION_STOP_ALARM
                         }
@@ -151,6 +176,44 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {
                         }
                         result.success(true)
+                    }
+
+                    "speakTurkish" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        speakTurkish(text)
+                        result.success(true)
+                    }
+
+                    "stopSpeaking" -> {
+                        stopSpeaking()
+                        result.success(true)
+                    }
+
+                    "setSosFlashlight" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val ok = setSosFlashlight(enabled)
+                        result.success(ok)
+                    }
+
+                    "getBatteryLevel" -> {
+                        result.success(readBatteryLevel())
+                    }
+
+                    "openSmsComposer" -> {
+                        val phones = call.argument<List<String>>("phones") ?: emptyList()
+                        val message = call.argument<String>("message") ?: ""
+                        result.success(openSmsComposer(phones, message))
+                    }
+
+                    "openWhatsApp" -> {
+                        val phone = call.argument<String>("phone") ?: ""
+                        val message = call.argument<String>("message") ?: ""
+                        result.success(openWhatsApp(phone, message))
+                    }
+
+                    "shareText" -> {
+                        val message = call.argument<String>("message") ?: ""
+                        result.success(shareText(message))
                     }
 
                     "open3DMap" -> {
@@ -182,6 +245,192 @@ class MainActivity : FlutterActivity() {
             })
     }
 
+    // ==================== TÜRKÇE SESLİ UYARI (ANDROID TTS) ====================
+    private fun initTts() {
+        try {
+            tts = TextToSpeech(applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    tts?.language = Locale.forLanguageTag("tr-TR")
+                    tts?.setSpeechRate(1.02f)
+                    tts?.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    pendingSpeechText?.let { text ->
+                        pendingSpeechText = null
+                        speakTurkish(text)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun speakTurkish(text: String) {
+        if (text.isBlank()) return
+        if (!ttsReady) {
+            pendingSpeechText = text
+            return
+        }
+        try {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "deprem_voice_alert")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopSpeaking() {
+        pendingSpeechText = null
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
+    // ==================== KAMERA FLAŞI SOS MORS KODU ====================
+    private fun findTorchCameraId(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return null
+        return try {
+            for (id in cm.cameraIdList) {
+                val chars = cm.getCameraCharacteristics(id)
+                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                val lensFacing = chars.get(CameraCharacteristics.LENS_FACING)
+                if (hasFlash && lensFacing == CameraCharacteristics.LENS_FACING_BACK) {
+                    return id
+                }
+            }
+            cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun setSosFlashlight(enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return false
+        val camId = findTorchCameraId() ?: return false
+
+        if (!enabled) {
+            sosTorchRunning = false
+            sosTorchThread?.interrupt()
+            sosTorchThread = null
+            try {
+                cm.setTorchMode(camId, false)
+            } catch (_: Exception) {
+            }
+            return true
+        }
+
+        if (sosTorchRunning) return true
+        sosTorchRunning = true
+
+        // Uluslararası SOS Mors düzeni: S (· · ·), O (— — —), S (· · ·)
+        val sosPattern = longArrayOf(
+            180, 160, 180, 160, 180, 420,
+            520, 160, 520, 160, 520, 420,
+            180, 160, 180, 160, 180, 1100
+        )
+
+        sosTorchThread = thread(start = true, isDaemon = true, name = "SosMorseTorch") {
+            try {
+                while (sosTorchRunning && !Thread.currentThread().isInterrupted) {
+                    var on = true
+                    for (duration in sosPattern) {
+                        if (!sosTorchRunning) break
+                        try {
+                            cm.setTorchMode(camId, on)
+                        } catch (_: Exception) {
+                            sosTorchRunning = false
+                            break
+                        }
+                        Thread.sleep(duration)
+                        on = !on
+                    }
+                }
+            } catch (_: InterruptedException) {
+            } finally {
+                try {
+                    cm.setTorchMode(camId, false)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return true
+    }
+
+    // ==================== PİL SEVİYESİ & ACİL MESAJLAŞMA ====================
+    private fun readBatteryLevel(): Int {
+        return try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.coerceIn(0, 100) ?: -1
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private fun openSmsComposer(phones: List<String>, message: String): Boolean {
+        val cleaned = phones.map { it.replace(Regex("[^+0-9]"), "") }.filter { it.isNotEmpty() }
+        val recipients = cleaned.joinToString(";")
+        return try {
+            val intent = Intent(Intent.ACTION_SENDTO).apply {
+                data = Uri.parse("smsto:$recipients")
+                putExtra("sms_body", message)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            shareText(message)
+        }
+    }
+
+    private fun openWhatsApp(phone: String, message: String): Boolean {
+        val digits = phone.replace(Regex("[^0-9]"), "")
+        val normalized = when {
+            digits.startsWith("0") && digits.length == 11 -> "90${digits.substring(1)}"
+            digits.length == 10 -> "90$digits"
+            else -> digits
+        }
+        val encoded = try {
+            URLEncoder.encode(message, "UTF-8")
+        } catch (_: Exception) {
+            message
+        }
+        val url = if (normalized.isNotEmpty()) {
+            "https://wa.me/$normalized?text=$encoded"
+        } else {
+            "https://wa.me/?text=$encoded"
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            shareText(message)
+        }
+    }
+
+    private fun shareText(message: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, message)
+            }
+            startActivity(Intent.createChooser(intent, "Acil Durum Mesajı Gönder"))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // ==================== GERÇEK GPS KONUMU ====================
     @SuppressLint("MissingPermission")
     private fun fetchBestLocation(result: MethodChannel.Result) {
         val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -190,7 +439,6 @@ class MainActivity : FlutterActivity() {
             return
         }
 
-        // Önce en güncel son bilinen konumu kontrol et (GPS, Network, Passive)
         var best: Location? = null
         val providers = listOf(
             LocationManager.GPS_PROVIDER,
@@ -207,7 +455,6 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        // Eğer taze konum varsa (< 5 dk) hemen döndür
         if (best != null && (System.currentTimeMillis() - best.time) < 300_000L) {
             result.success(
                 mapOf(
@@ -219,7 +466,6 @@ class MainActivity : FlutterActivity() {
             return
         }
 
-        // Taze konum yoksa tek seferlik canlı GPS/Ağ güncellemesi iste (en fazla 6 sn)
         val activeProvider = when {
             lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
             lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
@@ -398,6 +644,13 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        setSosFlashlight(false)
+        stopSpeaking()
+        try {
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        tts = null
         stopSeismographStream()
         super.onDestroy()
     }

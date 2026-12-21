@@ -6,13 +6,14 @@ import '../models/turkish_cities.dart';
 import '../services/native_monitor_service.dart';
 import '../theme/radar_theme.dart';
 
-/// Veri kaynağı, 7/24 arka plan servisi, konum şehri ve alarm eşiği ayarları sekmesi.
+/// Veri kaynağı (3'lü Hızlı), 7/24 koruma, aile şehirleri, acil kişiler ve sesli uyarı ayarları.
 class SettingsTab extends StatelessWidget {
   final AppSettings settings;
   final NativeMonitorStatus monitorStatus;
   final ValueChanged<AppSettings> onChanged;
   final VoidCallback onTestAlarm;
   final VoidCallback onTestNativeAlarm;
+  final VoidCallback onTestVoiceAlert;
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onRequestBatteryExemption;
   final VoidCallback onRefreshGpsLocation;
@@ -24,12 +25,13 @@ class SettingsTab extends StatelessWidget {
     required this.onChanged,
     required this.onTestAlarm,
     required this.onTestNativeAlarm,
+    required this.onTestVoiceAlert,
     required this.onRequestNotificationPermission,
     required this.onRequestBatteryExemption,
     required this.onRefreshGpsLocation,
   });
 
-  Future<void> _pickCity(BuildContext context) async {
+  Future<void> _pickCity(BuildContext context, {bool forFamily = false}) async {
     final chosen = await showModalBottomSheet<TurkishCity>(
       context: context,
       isScrollControlled: true,
@@ -37,10 +39,85 @@ class SettingsTab extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => _CityPickerSheet(currentCity: settings.selectedCityName),
+      builder: (_) => _CityPickerSheet(
+        currentCity: forFamily ? '' : settings.selectedCityName,
+        title: forFamily ? 'Aile Şehri Ekle (En Fazla 3 İl)' : 'Referans Şehir Seçin (81 İl)',
+      ),
     );
-    if (chosen != null) {
+    if (chosen == null) return;
+
+    if (forFamily) {
+      if (settings.familyCityNames.contains(chosen.name)) return;
+      if (settings.familyCityNames.length >= 3) return;
+      onChanged(
+        settings.copyWith(familyCityNames: [...settings.familyCityNames, chosen.name]),
+      );
+    } else {
       onChanged(settings.copyWith(selectedCityName: chosen.name));
+    }
+  }
+
+  Future<void> _addEmergencyContact(BuildContext context) async {
+    if (settings.emergencyContacts.length >= 3) return;
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+
+    final created = await showDialog<EmergencyContact>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: RadarColors.surface,
+          title: const Text('Acil Durum Kişisi Ekle'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Ad Soyad / Yakınlık (örn. Annem)',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Telefon Numarası (örn. 05XX...)',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('İptal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final n = nameCtrl.text.trim();
+                final p = phoneCtrl.text.trim();
+                if (n.isNotEmpty && p.isNotEmpty) {
+                  Navigator.of(ctx).pop(EmergencyContact(name: n, phone: p));
+                }
+              },
+              child: const Text('Kaydet'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+
+    if (created != null) {
+      onChanged(
+        settings.copyWith(
+          emergencyContacts: [...settings.emergencyContacts, created],
+        ),
+      );
     }
   }
 
@@ -151,7 +228,108 @@ class SettingsTab extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
-        _sectionTitle('VERİ KAYNAĞI VE TAKİP'),
+        _sectionTitle('AİLE ŞEHİRLERİ & ACİL DURUM KİŞİLERİ'),
+        _card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Aile Şehirleri Takibi (En fazla 3)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  if (settings.familyCityNames.length < 3)
+                    TextButton.icon(
+                      onPressed: () => _pickCity(context, forFamily: true),
+                      icon: const Icon(Icons.add, size: 17),
+                      label: const Text('Şehir Ekle'),
+                    ),
+                ],
+              ),
+              const Text(
+                'Ailenizin yaşadığı şehirlere yakın deprem olursa özel uyarı verilir.',
+                style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+              ),
+              const SizedBox(height: 8),
+              if (settings.familyCityNames.isEmpty)
+                const Text(
+                  'Henüz aile şehri eklenmedi.',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textMuted),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: settings.familyCityNames.map((cityName) {
+                    return Chip(
+                      backgroundColor: RadarColors.warningAmber.withValues(alpha: 0.16),
+                      side: BorderSide(color: RadarColors.warningAmber.withValues(alpha: 0.6)),
+                      label: Text(
+                        '💛 $cityName',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                      ),
+                      onDeleted: () {
+                        final next = settings.familyCityNames
+                            .where((c) => c != cityName)
+                            .toList();
+                        onChanged(settings.copyWith(familyCityNames: next));
+                      },
+                    );
+                  }).toList(),
+                ),
+              const Divider(color: RadarColors.border, height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Acil Durum Kişileri (En fazla 3)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  if (settings.emergencyContacts.length < 3)
+                    TextButton.icon(
+                      onPressed: () => _addEmergencyContact(context),
+                      icon: const Icon(Icons.person_add_alt_1, size: 17),
+                      label: const Text('Kişi Ekle'),
+                    ),
+                ],
+              ),
+              const Text(
+                '"Güvendeyim" veya "Yardım Lazım" mesajları GPS konumunuzla bu kişilere hazırlanır.',
+                style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+              ),
+              const SizedBox(height: 6),
+              if (settings.emergencyContacts.isEmpty)
+                const Text(
+                  'Henüz kişi eklenmedi.',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textMuted),
+                )
+              else
+                ...settings.emergencyContacts.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final contact = entry.value;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.contact_phone_rounded, color: RadarColors.liveGreen),
+                    title: Text(contact.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(contact.phone, style: const TextStyle(fontSize: 12)),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, color: RadarColors.criticalRed, size: 20),
+                      onPressed: () {
+                        final next = [...settings.emergencyContacts]..removeAt(idx);
+                        onChanged(settings.copyWith(emergencyContacts: next));
+                      },
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        _sectionTitle('VERİ KAYNAĞI (3\'LÜ HIZLI ÇEKİRDEK)'),
         _card(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -162,29 +340,32 @@ class SettingsTab extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Seçili kaynak erişilemezse sistem otomatik olarak diğer kaynağa geçer.',
+                "3'lü Hızlı mod Kandilli + AFAD + EMSC'yi paralel dinleyip en erken veriyi yakalar.",
                 style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
               ),
-              const SizedBox(height: 12),
-              SegmentedButton<EarthquakeProvider>(
-                segments: const [
-                  ButtonSegment(
-                    value: EarthquakeProvider.kandilli,
-                    label: Text('Kandilli Rasathanesi'),
-                    icon: Icon(Icons.radar, size: 16),
-                  ),
-                  ButtonSegment(
-                    value: EarthquakeProvider.afad,
-                    label: Text('AFAD'),
-                    icon: Icon(Icons.public, size: 16),
-                  ),
-                ],
-                selected: {settings.provider},
-                onSelectionChanged: (values) {
-                  onChanged(settings.copyWith(provider: values.first));
-                },
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: EarthquakeProvider.values.map((prov) {
+                  final selected = settings.provider == prov;
+                  return ChoiceChip(
+                    label: Text(
+                      prov.label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        color: selected ? Colors.black : RadarColors.textPrimary,
+                      ),
+                    ),
+                    selected: selected,
+                    selectedColor: RadarColors.liveGreen,
+                    backgroundColor: RadarColors.surfaceElevated,
+                    onSelected: (_) => onChanged(settings.copyWith(provider: prov)),
+                  );
+                }).toList(),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -286,7 +467,7 @@ class SettingsTab extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
-        _sectionTitle('ERKEN UYARI VE ALARM'),
+        _sectionTitle('ERKEN UYARI, SESLİ ANONS VE ALARM'),
         _card(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,6 +502,16 @@ class SettingsTab extends StatelessWidget {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                title: const Text('Türkçe Sesli Uyarı Anonsu (TTS)'),
+                subtitle: const Text(
+                  '"Dikkat! Deprem! Çök, kapan, tutun!" sesli uyarısı verir',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.voiceAlertEnabled,
+                onChanged: (v) => onChanged(settings.copyWith(voiceAlertEnabled: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 title: const Text('Sesli Siren (ALARM Kanalı)'),
                 value: settings.soundEnabled,
                 onChanged: (v) => onChanged(settings.copyWith(soundEnabled: v)),
@@ -334,7 +525,7 @@ class SettingsTab extends StatelessWidget {
               const Divider(color: RadarColors.border),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('Yalnızca ${settings.selectedCity.name} Çevresinde Alarm'),
+                title: Text('Yalnızca ${settings.selectedCity.name} & Aile Çevresinde Alarm'),
                 subtitle: Text(
                   settings.onlyNearCityAlarm
                       ? 'Sadece ${settings.alarmRadiusKm.round()} km içindeki depremlerde siren çalar'
@@ -379,19 +570,29 @@ class SettingsTab extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                       onPressed: onTestNativeAlarm,
-                      icon: const Icon(Icons.notifications_active),
-                      label: const Text('Sistem Alarmı Testi'),
+                      icon: const Icon(Icons.notifications_active, size: 18),
+                      label: const Text('Sistem Testi'),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: RadarColors.infoCyan,
+                      side: const BorderSide(color: RadarColors.infoCyan),
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                    ),
+                    onPressed: onTestVoiceAlert,
+                    child: const Text('Ses'),
+                  ),
+                  const SizedBox(width: 6),
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: RadarColors.textSecondary,
                       side: const BorderSide(color: RadarColors.border),
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
                     ),
                     onPressed: onTestAlarm,
-                    child: const Text('Ekran'),
+                    child: const Text('S-Dalga'),
                   ),
                 ],
               ),
@@ -435,8 +636,12 @@ class SettingsTab extends StatelessWidget {
 
 class _CityPickerSheet extends StatefulWidget {
   final String currentCity;
+  final String title;
 
-  const _CityPickerSheet({required this.currentCity});
+  const _CityPickerSheet({
+    required this.currentCity,
+    required this.title,
+  });
 
   @override
   State<_CityPickerSheet> createState() => _CityPickerSheetState();
@@ -481,9 +686,9 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Referans Şehir Seçin (81 İl)',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              Text(
+                widget.title,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
               TextField(

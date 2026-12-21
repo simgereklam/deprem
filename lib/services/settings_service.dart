@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
 import '../models/earthquake.dart';
@@ -14,16 +15,32 @@ class SettingsService {
   static const _kGpsLon = 'radar_gps_lon';
   static const _kSoundEnabled = 'radar_sound_enabled';
   static const _kVibrationEnabled = 'radar_vibration_enabled';
+  static const _kVoiceAlertEnabled = 'radar_voice_alert_enabled';
   static const _kShowFaultLines = 'radar_show_fault_lines';
   static const _kOnlyNearCity = 'radar_only_near_city';
   static const _kAlarmRadiusKm = 'radar_alarm_radius_km';
   static const _kBackgroundEnabled = 'radar_background_enabled';
   static const _kNightGuardEnabled = 'radar_night_guard_enabled';
   static const _kNightGuardThresholdG = 'radar_night_guard_threshold_g';
+  static const _kFamilyCities = 'radar_family_cities';
+  static const _kEmergencyContacts = 'radar_emergency_contacts';
 
   Future<AppSettings> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final familyCities = prefs.getStringList(_kFamilyCities) ?? const [];
+      final contacts = <EmergencyContact>[];
+      final rawContacts = prefs.getString(_kEmergencyContacts);
+      if (rawContacts != null && rawContacts.isNotEmpty) {
+        final decoded = json.decode(rawContacts);
+        if (decoded is List) {
+          for (final item in decoded) {
+            final parsed = EmergencyContact.tryFromJson(item);
+            if (parsed != null) contacts.add(parsed);
+          }
+        }
+      }
+
       return AppSettings(
         provider: EarthquakeProvider.fromKey(prefs.getString(_kProvider)),
         minDisplayMagnitude: prefs.getDouble(_kMinMag) ?? 3.0,
@@ -35,12 +52,15 @@ class SettingsService {
         gpsLon: prefs.getDouble(_kGpsLon),
         soundEnabled: prefs.getBool(_kSoundEnabled) ?? true,
         vibrationEnabled: prefs.getBool(_kVibrationEnabled) ?? true,
+        voiceAlertEnabled: prefs.getBool(_kVoiceAlertEnabled) ?? true,
         showFaultLines: prefs.getBool(_kShowFaultLines) ?? true,
         onlyNearCityAlarm: prefs.getBool(_kOnlyNearCity) ?? false,
         alarmRadiusKm: prefs.getDouble(_kAlarmRadiusKm) ?? 300.0,
         backgroundMonitorEnabled: prefs.getBool(_kBackgroundEnabled) ?? true,
         nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? false,
         nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.30,
+        familyCityNames: familyCities,
+        emergencyContacts: contacts,
       );
     } catch (_) {
       return const AppSettings();
@@ -50,6 +70,9 @@ class SettingsService {
   Future<void> save(AppSettings settings) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final contactsJson = json.encode(
+        settings.emergencyContacts.map((c) => c.toJson()).toList(),
+      );
       await Future.wait([
         prefs.setString(_kProvider, settings.provider.apiKey),
         prefs.setDouble(_kMinMag, settings.minDisplayMagnitude),
@@ -67,12 +90,15 @@ class SettingsService {
           prefs.remove(_kGpsLon),
         prefs.setBool(_kSoundEnabled, settings.soundEnabled),
         prefs.setBool(_kVibrationEnabled, settings.vibrationEnabled),
+        prefs.setBool(_kVoiceAlertEnabled, settings.voiceAlertEnabled),
         prefs.setBool(_kShowFaultLines, settings.showFaultLines),
         prefs.setBool(_kOnlyNearCity, settings.onlyNearCityAlarm),
         prefs.setDouble(_kAlarmRadiusKm, settings.alarmRadiusKm),
         prefs.setBool(_kBackgroundEnabled, settings.backgroundMonitorEnabled),
         prefs.setBool(_kNightGuardEnabled, settings.nightGuardEnabled),
         prefs.setDouble(_kNightGuardThresholdG, settings.nightGuardThresholdG),
+        prefs.setStringList(_kFamilyCities, settings.familyCityNames),
+        prefs.setString(_kEmergencyContacts, contactsJson),
       ]);
     } catch (_) {
       // Test ortamı veya depolama kısıtı durumunda sessizce devam et.

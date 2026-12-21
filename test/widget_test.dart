@@ -50,6 +50,8 @@ class _FakeNativeMonitorService extends NativeMonitorService {
         hasNotificationPermission: true,
         batteryOptimizationIgnored: true,
         hasLocationPermission: true,
+        sosFlashlightActive: false,
+        batteryLevel: 85,
       );
 
   @override
@@ -75,13 +77,56 @@ class _FakeNativeMonitorService extends NativeMonitorService {
   Future<void> stopNativeAlarm() async {}
 
   @override
+  Future<void> speakTurkish(String text) async {}
+
+  @override
+  Future<void> stopSpeaking() async {}
+
+  @override
+  Future<bool> setSosFlashlight(bool enabled) async => true;
+
+  @override
+  Future<int> getBatteryLevel() async => 85;
+
+  @override
+  Future<bool> openSmsComposer(List<String> phones, String message) async => true;
+
+  @override
+  Future<bool> openWhatsApp(String phone, String message) async => true;
+
+  @override
   Stream<double> seismographStream() => const Stream<double>.empty();
 }
 
 void main() {
-  testWidgets('Anadolu Deprem Radarı 7/24 koruma, canlı GPS ve Türkçe verileri doğru gösterir',
+  testWidgets('Anadolu Deprem Radarı v4.0 3\'lü kaynak, SOS, analiz ve Türkçe verileri doğru gösterir',
       (WidgetTester tester) async {
     final mockClient = MockClient((request) async {
+      final url = request.url.toString();
+      if (url.contains('seismicportal.eu')) {
+        final emscBody = json.encode({
+          'type': 'FeatureCollection',
+          'features': [
+            {
+              'id': '20261221_001',
+              'properties': {
+                'mag': 3.7,
+                'depth': 6.5,
+                'lat': 38.45,
+                'lon': 27.15,
+                'flynn_region': 'WESTERN TURKEY',
+                'time': '2026-12-21T15:10:00Z',
+              },
+            },
+          ],
+        });
+        return http.Response.bytes(
+          utf8.encode(emscBody),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+
       final body = json.encode({
         'status': true,
         'result': [
@@ -122,11 +167,11 @@ void main() {
 
     expect(find.text('ANADOLU RADAR'), findsOneWidget);
     expect(find.text('Sındırgı (Balıkesir)'), findsOneWidget);
-    expect(find.text('4.1'), findsAtLeastNWidgets(1));
+    expect(find.text('BATI ANADOLU (EMSC)'), findsOneWidget);
     expect(find.text('3D Canlı Yatay'), findsOneWidget);
     expect(find.text('Konumum'), findsWidgets);
 
-    // Deprem kartına dokununca detay sayfası ve 3D canlı harita butonu açılır
+    // Deprem kartına dokununca detay sayfası, MMI şiddeti ve 3D harita butonu açılır
     await tester.tap(find.text('Sındırgı (Balıkesir)'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Tahmini P / S Dalgası'), findsOneWidget);
@@ -134,15 +179,16 @@ void main() {
     Navigator.of(tester.element(find.text('Tahmini P / S Dalgası'))).pop();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Acil Durum sekmesinde 7/24 koruma ve donanım sismografı görünür
-    await tester.tap(find.text('Acil Durum'));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('7/24 Arka Plan Koruması Aktif'), findsOneWidget);
-    expect(find.text('Canlı Donanım Sismografı'), findsOneWidget);
+    // Acil & SOS sekmesinde Güvendeyim, SOS Flaş, Toplanma Alanları ve 24 Saatlik Analiz görünür
+    await tester.tap(find.text('Acil & SOS'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('GÜVENDEYİM (SMS)'), findsOneWidget);
+    expect(find.text('SOS FLAŞ'), findsOneWidget);
 
     // Ayarlar sekmesine geçiş
     await tester.tap(find.text('Ayarlar'));
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('7/24 Arka Plan Deprem İzleme'), findsOneWidget);
+    expect(find.text('Aile Şehirleri Takibi (En fazla 3)'), findsOneWidget);
   });
 }

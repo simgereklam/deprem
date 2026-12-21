@@ -1,13 +1,20 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import '../models/app_settings.dart';
+import '../models/earthquake.dart';
+import '../models/turkish_cities.dart';
 import '../services/native_monitor_service.dart';
+import '../services/shelter_service.dart';
 import '../theme/radar_theme.dart';
+import '../widgets/seismic_analytics_card.dart';
 import '../widgets/seismograph_card.dart';
 
-/// Deprem düdüğü, canlı sismograf, 7/24 koruma testi ve acil durum hazırlık rehberi sekmesi.
-class EmergencyToolsTab extends StatelessWidget {
+/// Deprem düdüğü, SOS Mors Flaş, tek tuşla aile mesajı, toplanma alanları, sismograf ve analiz sekmesi.
+class EmergencyToolsTab extends StatefulWidget {
   final bool isWhistlePlaying;
+  final bool isSosFlashActive;
   final VoidCallback onToggleWhistle;
+  final VoidCallback onToggleSosFlash;
   final VoidCallback onTestAlarm;
   final VoidCallback onTestNativeAlarm;
   final VoidCallback onStopNativeAlarm;
@@ -17,15 +24,28 @@ class EmergencyToolsTab extends StatelessWidget {
   final double nightGuardThresholdG;
   final List<double> seismographSamples;
   final double currentG;
+  final List<Earthquake> earthquakes;
+  final List<TurkishCity> familyCities;
+  final List<EmergencyContact> emergencyContacts;
+  final List<ShelterPoint> nearbyShelters;
+  final bool isLoadingShelters;
   final ValueChanged<bool> onToggleNightGuard;
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onRequestBatteryExemption;
   final VoidCallback onRequestLocationPermission;
+  final VoidCallback onSendSafeSms;
+  final VoidCallback onSendHelpSms;
+  final VoidCallback onSendWhatsAppSafe;
+  final VoidCallback onRefreshShelters;
+  final ValueChanged<ShelterPoint> onRouteToShelter;
+  final VoidCallback onOpenContactsSetup;
 
   const EmergencyToolsTab({
     super.key,
     required this.isWhistlePlaying,
+    required this.isSosFlashActive,
     required this.onToggleWhistle,
+    required this.onToggleSosFlash,
     required this.onTestAlarm,
     required this.onTestNativeAlarm,
     required this.onStopNativeAlarm,
@@ -35,20 +55,410 @@ class EmergencyToolsTab extends StatelessWidget {
     required this.nightGuardThresholdG,
     required this.seismographSamples,
     required this.currentG,
+    required this.earthquakes,
+    required this.familyCities,
+    required this.emergencyContacts,
+    required this.nearbyShelters,
+    required this.isLoadingShelters,
     required this.onToggleNightGuard,
     required this.onRequestNotificationPermission,
     required this.onRequestBatteryExemption,
     required this.onRequestLocationPermission,
+    required this.onSendSafeSms,
+    required this.onSendHelpSms,
+    required this.onSendWhatsAppSafe,
+    required this.onRefreshShelters,
+    required this.onRouteToShelter,
+    required this.onOpenContactsSetup,
   });
 
   @override
+  State<EmergencyToolsTab> createState() => _EmergencyToolsTabState();
+}
+
+class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
+  bool _blackoutMode = false;
+
+  void _enterBlackoutSosMode() {
+    if (!widget.isSosFlashActive) widget.onToggleSosFlash();
+    if (!widget.isWhistlePlaying) widget.onToggleWhistle();
+    setState(() => _blackoutMode = true);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final active724 = backgroundEnabled && monitorStatus.serviceRunning;
+    if (_blackoutMode) {
+      return GestureDetector(
+        onDoubleTap: () => setState(() => _blackoutMode = false),
+        child: Container(
+          color: Colors.black,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.flashlight_on_rounded, color: Color(0xFF441118), size: 54),
+              const SizedBox(height: 14),
+              const Text(
+                'ENKAZ / PİL KORUMA SOS MODU AKTİF',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFF88333F),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'SOS Flaş: ${widget.isSosFlashActive ? "Açık" : "Kapalı"} • Düdük: ${widget.isWhistlePlaying ? "Açık" : "Kapalı"}',
+                style: const TextStyle(color: Color(0xFF555555), fontSize: 12),
+              ),
+              const SizedBox(height: 24),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF888888),
+                  side: const BorderSide(color: Color(0xFF333333)),
+                ),
+                onPressed: () => setState(() => _blackoutMode = false),
+                child: const Text('Ekrana Dön (Çift Dokun)'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final active724 = widget.backgroundEnabled && widget.monitorStatus.serviceRunning;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 26),
       children: [
-        // 7/24 Arka Plan Koruma & İzin Kontrol Kartı
+        // 1. TEK TUŞLA "GÜVENDEYİM / ACİL YARDIM" AİLE MESAJI KARTI
+        Material(
+          color: RadarColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: RadarColors.liveGreen.withValues(alpha: 0.55)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.family_restroom_rounded, color: RadarColors.liveGreen, size: 24),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Tek Tuşla Aileye Konum & Durum Gönder',
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            widget.emergencyContacts.isEmpty
+                                ? 'GPS koordinatı + Google Haritalar linki + pil yüzdesiyle gönderir'
+                                : 'Kayıtlı ${widget.emergencyContacts.length} yakın: ${widget.emergencyContacts.map((e) => e.name).join(", ")}',
+                            style: const TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Acil Kişileri Düzenle',
+                      onPressed: widget.onOpenContactsSetup,
+                      icon: const Icon(Icons.person_add_alt_1_rounded, color: RadarColors.infoCyan, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: RadarColors.liveGreen,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                        ),
+                        onPressed: widget.onSendSafeSms,
+                        icon: const Icon(Icons.check_circle_rounded, size: 18),
+                        label: const Text(
+                          'GÜVENDEYİM (SMS)',
+                          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: RadarColors.criticalRed,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                        ),
+                        onPressed: widget.onSendHelpSms,
+                        icon: const Icon(Icons.sos_rounded, size: 18),
+                        label: const Text(
+                          'YARDIM LAZIM!',
+                          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: RadarColors.liveGreen,
+                      side: BorderSide(color: RadarColors.liveGreen.withValues(alpha: 0.5)),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: widget.onSendWhatsAppSafe,
+                    icon: const Icon(Icons.chat_rounded, size: 17),
+                    label: const Text(
+                      'WhatsApp ile Konum & Pil Bilgisi Paylaş',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 2. ENKAZ / KARANLIK SOS MODU (KAMERA FLAŞI MORS + 3150 Hz DÜDÜK + PİL KORUMA)
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: (widget.isWhistlePlaying || widget.isSosFlashActive)
+                ? RadarColors.criticalRed.withValues(alpha: 0.14)
+                : RadarColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: (widget.isWhistlePlaying || widget.isSosFlashActive)
+                  ? RadarColors.criticalRed
+                  : RadarColors.border,
+              width: (widget.isWhistlePlaying || widget.isSosFlashActive) ? 1.8 : 1.0,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.campaign_rounded,
+                    color: (widget.isWhistlePlaying || widget.isSosFlashActive)
+                        ? RadarColors.criticalRed
+                        : RadarColors.warningAmber,
+                    size: 26,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Enkaz Kurtarma: SOS Mors Flaş & Düdük',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Kamera flaşıyla ··· — — — ··· sinyali + 3150 Hz düdük',
+                          style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: widget.isSosFlashActive
+                            ? RadarColors.criticalRed
+                            : RadarColors.infoCyan,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      ),
+                      onPressed: widget.onToggleSosFlash,
+                      icon: Icon(
+                        widget.isSosFlashActive
+                            ? Icons.flashlight_off_rounded
+                            : Icons.flashlight_on_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        widget.isSosFlashActive ? 'FLAŞI DURDUR' : 'SOS FLAŞ',
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: widget.isWhistlePlaying
+                            ? RadarColors.criticalRed
+                            : RadarColors.warningAmber,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      ),
+                      onPressed: widget.onToggleWhistle,
+                      icon: Icon(
+                        widget.isWhistlePlaying ? Icons.stop_rounded : Icons.volume_up_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        widget.isWhistlePlaying ? 'DÜDÜĞÜ DURDUR' : 'DÜDÜK ÇAL',
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: RadarColors.warningAmber,
+                    side: BorderSide(color: RadarColors.warningAmber.withValues(alpha: 0.6)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: _enterBlackoutSosMode,
+                  icon: const Icon(Icons.dark_mode_rounded, size: 17),
+                  label: const Text(
+                    'Enkaz Pil Koruma Modu (Ekranı Karart + SOS + Düdük)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 3. EN YAKIN TOPLANMA ALANLARI & HASTANELER (ÇEVRİMDIŞI ÖNBELLEKLİ)
+        Material(
+          color: RadarColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: RadarColors.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.local_hospital_rounded, color: RadarColors.liveGreen, size: 22),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Yakındaki Toplanma Alanları & Hastaneler',
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            'Çevrimdışı önbellekli • Tek dokunuşla yürüyüş rotası',
+                            style: TextStyle(fontSize: 11, color: RadarColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Toplanma Alanlarını Yenile',
+                      onPressed: widget.isLoadingShelters ? null : widget.onRefreshShelters,
+                      icon: widget.isLoadingShelters
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded, color: RadarColors.infoCyan),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (widget.nearbyShelters.isEmpty)
+                  Text(
+                    widget.isLoadingShelters
+                        ? 'Konumunuz çevresindeki park ve hastaneler aranıyor...'
+                        : 'Henüz toplanma alanı yüklenmedi. Yenile butonuna dokunun.',
+                    style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                  )
+                else
+                  ...widget.nearbyShelters.take(5).map((s) {
+                    final distLabel = s.distanceMeters >= 1000
+                        ? '${(s.distanceMeters / 1000).toStringAsFixed(1)} km'
+                        : '${s.distanceMeters.round()} m';
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: (s.isHospital ? RadarColors.criticalRed : RadarColors.liveGreen)
+                            .withValues(alpha: 0.18),
+                        child: Icon(
+                          s.isHospital ? Icons.local_hospital : Icons.park_rounded,
+                          size: 16,
+                          color: s.isHospital ? RadarColors.criticalRed : RadarColors.liveGreen,
+                        ),
+                      ),
+                      title: Text(
+                        s.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '$distLabel • ${s.address}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: RadarColors.textSecondary),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => widget.onRouteToShelter(s),
+                        child: const Text('Rota', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 4. 24 SAATLİK SİSMİK ANALİZ & DEPREM FIRTINASI RADARI
+        SeismicAnalyticsCard(
+          earthquakes: widget.earthquakes,
+          familyCities: widget.familyCities,
+        ),
+        const SizedBox(height: 14),
+
+        // 5. 7/24 ARKA PLAN KORUMA & İZİN KARTI
         Material(
           color: RadarColors.surface,
           shape: RoundedRectangleBorder(
@@ -89,7 +499,7 @@ class EmergencyToolsTab extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           const Text(
-                            'Ekran kapalıyken bile Kandilli & AFAD izlenir, ALARM kanalından siren çalar.',
+                            'Kandilli + AFAD + EMSC dinlenir; Türkçe sesli uyarı + siren çalar.',
                             style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
                           ),
                         ],
@@ -97,28 +507,28 @@ class EmergencyToolsTab extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (!monitorStatus.hasNotificationPermission)
+                    if (!widget.monitorStatus.hasNotificationPermission)
                       ActionChip(
                         avatar: const Icon(Icons.notifications_active, size: 16, color: RadarColors.warningAmber),
                         label: const Text('Bildirim İzni Ver'),
-                        onPressed: onRequestNotificationPermission,
+                        onPressed: widget.onRequestNotificationPermission,
                       ),
-                    if (!monitorStatus.hasLocationPermission)
+                    if (!widget.monitorStatus.hasLocationPermission)
                       ActionChip(
                         avatar: const Icon(Icons.gps_fixed_rounded, size: 16, color: RadarColors.infoCyan),
                         label: const Text('Konum (GPS) İzni Ver'),
-                        onPressed: onRequestLocationPermission,
+                        onPressed: widget.onRequestLocationPermission,
                       ),
-                    if (!monitorStatus.batteryOptimizationIgnored)
+                    if (!widget.monitorStatus.batteryOptimizationIgnored)
                       ActionChip(
                         avatar: const Icon(Icons.battery_charging_full, size: 16, color: RadarColors.infoCyan),
                         label: const Text('Pil Kısıtlamasını Kaldır'),
-                        onPressed: onRequestBatteryExemption,
+                        onPressed: widget.onRequestBatteryExemption,
                       ),
                   ],
                 ),
@@ -133,7 +543,7 @@ class EmergencyToolsTab extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                         ),
-                        onPressed: onTestNativeAlarm,
+                        onPressed: widget.onTestNativeAlarm,
                         icon: const Icon(Icons.notification_important_rounded, size: 19),
                         label: const Text(
                           'SİSTEM ALARMI TESTİ',
@@ -144,12 +554,23 @@ class EmergencyToolsTab extends StatelessWidget {
                     const SizedBox(width: 8),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: RadarColors.textPrimary,
-                        side: const BorderSide(color: RadarColors.border),
-                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                        foregroundColor: RadarColors.criticalRed,
+                        side: const BorderSide(color: RadarColors.criticalRed),
+                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                       ),
-                      onPressed: onStopNativeAlarm,
+                      onPressed: widget.onTestAlarm,
+                      child: const Text('S-Dalga'),
+                    ),
+                    const SizedBox(width: 6),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: RadarColors.textPrimary,
+                        side: const BorderSide(color: RadarColors.border),
+                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      ),
+                      onPressed: widget.onStopNativeAlarm,
                       child: const Text('Sustur', style: TextStyle(fontWeight: FontWeight.w700)),
                     ),
                   ],
@@ -160,114 +581,15 @@ class EmergencyToolsTab extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        // Canlı Donanım Sismografı (İvmeölçer)
+        // 6. CANLI DONANIM SİSMOGRAFI
         SeismographCard(
-          samples: seismographSamples,
-          currentG: currentG,
-          nightGuardEnabled: nightGuardEnabled,
-          thresholdG: nightGuardThresholdG,
-          onToggleNightGuard: onToggleNightGuard,
+          samples: widget.seismographSamples,
+          currentG: widget.currentG,
+          nightGuardEnabled: widget.nightGuardEnabled,
+          thresholdG: widget.nightGuardThresholdG,
+          onToggleNightGuard: widget.onToggleNightGuard,
         ),
-        const SizedBox(height: 14),
-
-        // Deprem Düdüğü Kartı
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: isWhistlePlaying
-                ? RadarColors.criticalRed.withValues(alpha: 0.14)
-                : RadarColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isWhistlePlaying ? RadarColors.criticalRed : RadarColors.border,
-              width: isWhistlePlaying ? 1.8 : 1.0,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.campaign_rounded,
-                    color: isWhistlePlaying
-                        ? RadarColors.criticalRed
-                        : RadarColors.warningAmber,
-                    size: 28,
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Acil Durum Deprem Düdüğü',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: RadarColors.textPrimary,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Yüksek frekanslı (3150 Hz) kurtarma çağrı sesi',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: RadarColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isWhistlePlaying
-                            ? RadarColors.criticalRed
-                            : RadarColors.warningAmber,
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: onToggleWhistle,
-                      icon: Icon(
-                        isWhistlePlaying ? Icons.stop_rounded : Icons.volume_up_rounded,
-                      ),
-                      label: Text(
-                        isWhistlePlaying ? 'DÜDÜĞÜ DURDUR' : 'DÜDÜĞÜ ÇAL',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.1,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: RadarColors.criticalRed,
-                      side: const BorderSide(color: RadarColors.criticalRed),
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: onTestAlarm,
-                    child: const Text('Ekran Testi'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
         const Text(
           'ACİL ÇAĞRI NUMARALARI',
@@ -288,7 +610,7 @@ class EmergencyToolsTab extends StatelessWidget {
             Expanded(child: _numberCard('168', 'Kızılay', RadarColors.infoCyan)),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
         const Text(
           'DEPREM ANINDA YAPILACAKLAR',
@@ -340,11 +662,7 @@ class EmergencyToolsTab extends StatelessWidget {
         children: [
           Text(
             number,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w900,
-              color: color,
-            ),
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: color),
           ),
           const SizedBox(height: 4),
           Text(
@@ -380,11 +698,7 @@ class EmergencyToolsTab extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13.5,
-                    color: color,
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: color),
                 ),
                 const SizedBox(height: 4),
                 Text(

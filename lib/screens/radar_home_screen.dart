@@ -11,6 +11,7 @@ import '../services/alarm_service.dart';
 import '../services/earthquake_service.dart';
 import '../services/native_monitor_service.dart';
 import '../services/settings_service.dart';
+import '../services/shelter_service.dart';
 import '../theme/radar_theme.dart';
 import '../widgets/earthquake_detail_sheet.dart';
 import '../widgets/seismic_map_view.dart';
@@ -19,12 +20,13 @@ import 'emergency_tools_tab.dart';
 import 'fullscreen_map_screen.dart';
 import 'settings_tab.dart';
 
-/// Anadolu Deprem Radarı ana kontrol ekranı.
+/// Anadolu Deprem Radarı v4.0 ana kontrol ekranı.
 class RadarHomeScreen extends StatefulWidget {
   final EarthquakeService? earthquakeService;
   final SettingsService? settingsService;
   final AlarmService? alarmService;
   final NativeMonitorService? nativeMonitorService;
+  final ShelterService? shelterService;
   final bool enableNetworkTiles;
 
   const RadarHomeScreen({
@@ -33,6 +35,7 @@ class RadarHomeScreen extends StatefulWidget {
     this.settingsService,
     this.alarmService,
     this.nativeMonitorService,
+    this.shelterService,
     this.enableNetworkTiles = true,
   });
 
@@ -46,8 +49,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   late final SettingsService _settingsService;
   late final AlarmService _alarmService;
   late final NativeMonitorService _nativeMonitor;
+  late final ShelterService _shelterService;
   late final bool _ownsEarthquakeService;
   late final bool _ownsAlarmService;
+  late final bool _ownsShelterService;
 
   late final AnimationController _radarController;
   final MapController _mapController = MapController();
@@ -56,7 +61,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   AppSettings _settings = const AppSettings();
   NativeMonitorStatus _monitorStatus = const NativeMonitorStatus();
   List<Earthquake> _allEarthquakes = [];
-  EarthquakeProvider _activeProvider = EarthquakeProvider.kandilli;
+  List<ShelterPoint> _nearbyShelters = [];
+  bool _isLoadingShelters = false;
+  EarthquakeProvider _activeProvider = EarthquakeProvider.allFast;
+  List<String> _activeSources = [];
   bool _usedFallback = false;
   DateTime? _lastUpdatedUtc;
   String? _errorMessage;
@@ -69,14 +77,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   int _selectedTab = 0;
   String _searchQuery = '';
   bool _isWhistlePlaying = false;
+  bool _isSosFlashActive = false;
   bool _alertDialogOpen = false;
 
-  // Canlı donanım sismografı verisi
   final List<double> _seismographSamples = List<double>.filled(60, 0.0, growable: true);
   double _currentG = 0.0;
   StreamSubscription<double>? _seismographSub;
 
-  // İlk yüklemede eski depremlerin yanlış alarm tetiklemesini önlemek için takip kümesi.
   bool _hasSeededHistory = false;
   final Set<String> _seenIds = <String>{};
   Timer? _pollTimer;
@@ -87,10 +94,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     WidgetsBinding.instance.addObserver(this);
     _ownsEarthquakeService = widget.earthquakeService == null;
     _ownsAlarmService = widget.alarmService == null;
+    _ownsShelterService = widget.shelterService == null;
     _earthquakeService = widget.earthquakeService ?? EarthquakeService();
     _settingsService = widget.settingsService ?? SettingsService();
     _alarmService = widget.alarmService ?? AlarmService();
     _nativeMonitor = widget.nativeMonitorService ?? NativeMonitorService();
+    _shelterService = widget.shelterService ?? ShelterService();
 
     _radarController = AnimationController(
       vsync: this,
@@ -143,6 +152,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     }
     await _refreshData();
     _restartPollingTimer();
+    unawaited(_loadShelters(fetchRemote: widget.enableNetworkTiles));
   }
 
   Future<void> _refreshNativeStatus() async {
@@ -150,7 +160,29 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     if (!mounted) return;
     setState(() {
       _monitorStatus = status;
+      _isSosFlashActive = status.sosFlashlightActive;
     });
+  }
+
+  Future<void> _loadShelters({required bool fetchRemote}) async {
+    final lat = _settings.effectiveLatitude;
+    final lon = _settings.effectiveLongitude;
+    final cached = await _shelterService.loadCached(lat, lon);
+    if (mounted && cached.isNotEmpty) {
+      setState(() => _nearbyShelters = cached);
+    }
+    if (!fetchRemote) return;
+    if (mounted) setState(() => _isLoadingShelters = true);
+    try {
+      final fresh = await _shelterService.fetchNearby(lat, lon);
+      if (!mounted) return;
+      setState(() {
+        _nearbyShelters = fresh;
+        _isLoadingShelters = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingShelters = false);
+    }
   }
 
   Future<void> _refreshGpsLocation({
@@ -184,6 +216,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           _mapController.move(LatLng(fix.latitude, fix.longitude), 16.0);
         } catch (_) {}
       }
+      if (widget.enableNetworkTiles) {
+        _loadShelters(fetchRemote: true);
+      }
     } else if (centerMap) {
       final lat = _settings.effectiveLatitude;
       final lon = _settings.effectiveLongitude;
@@ -212,12 +247,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     _seismographSub?.cancel();
     _radarController.dispose();
     _searchController.dispose();
-    if (_ownsEarthquakeService) {
-      _earthquakeService.dispose();
+    if (_isSosFlashActive) {
+      _nativeMonitor.setSosFlashlight(false);
     }
-    if (_ownsAlarmService) {
-      _alarmService.dispose();
-    }
+    if (_ownsEarthquakeService) _earthquakeService.dispose();
+    if (_ownsAlarmService) _alarmService.dispose();
+    if (_ownsShelterService) _shelterService.dispose();
     super.dispose();
   }
 
@@ -233,6 +268,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       if (!mounted) return;
 
       Earthquake? alarmCandidate;
+      String? familyNote;
       if (!_hasSeededHistory) {
         for (final eq in result.earthquakes) {
           _seenIds.add(eq.id);
@@ -246,6 +282,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             final isRecent = age.inMinutes <= 15;
             if (isRecent && _shouldTriggerAlarm(eq)) {
               alarmCandidate ??= eq;
+              familyNote ??= _matchFamilyAlertNote(eq);
             }
           }
         }
@@ -254,6 +291,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       setState(() {
         _allEarthquakes = result.earthquakes;
         _activeProvider = result.activeProvider;
+        _activeSources = result.activeSources;
         _usedFallback = result.usedFallback;
         _lastUpdatedUtc = result.fetchedAtUtc;
         _errorMessage = null;
@@ -261,7 +299,11 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       });
 
       if (alarmCandidate != null) {
-        _triggerEmergencyAlert(alarmCandidate, isTest: false);
+        _triggerEmergencyAlert(
+          alarmCandidate,
+          isTest: false,
+          familyAlertNote: familyNote,
+        );
       }
     } catch (_) {
       if (!mounted) return;
@@ -274,6 +316,16 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     }
   }
 
+  String? _matchFamilyAlertNote(Earthquake eq) {
+    for (final city in _settings.familyCities) {
+      final km = eq.distanceKmTo(city.latitude, city.longitude);
+      if (km <= _settings.alarmRadiusKm) {
+        return 'Ailenizin bulunduğu ${city.name} iline ${km.round()} km mesafede!';
+      }
+    }
+    return null;
+  }
+
   bool _shouldTriggerAlarm(Earthquake eq) {
     if (eq.magnitude < _settings.alarmThreshold) return false;
     if (_settings.onlyNearCityAlarm) {
@@ -281,7 +333,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         _settings.effectiveLatitude,
         _settings.effectiveLongitude,
       );
-      return distance <= _settings.alarmRadiusKm;
+      final nearFamily = _matchFamilyAlertNote(eq) != null;
+      return distance <= _settings.alarmRadiusKm || nearFamily;
     }
     return true;
   }
@@ -306,11 +359,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     } catch (_) {}
   }
 
-  Future<void> _openFullScreenLandscapeMap({Earthquake? focus}) async {
+  Future<void> _openFullScreenLandscapeMap({
+    Earthquake? focus,
+    ShelterPoint? routeToShelter,
+  }) async {
     final filtered = _filteredEarthquakes;
     final list = filtered.isNotEmpty ? filtered : _allEarthquakes;
     final city = _settings.selectedCity;
-    final target = focus;
 
     final payloadJson = json.encode({
       'earthquakes': list
@@ -332,8 +387,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         'lon': _settings.effectiveLongitude,
         'isGps': _settings.hasLiveGps,
       },
-      'focusedId': target?.id,
-      'focusMode': target != null ? 'earthquake' : 'gps',
+      'familyCities': _settings.familyCities
+          .map((c) => {'name': c.name, 'lat': c.latitude, 'lon': c.longitude})
+          .toList(),
+      'shelters': _nearbyShelters.map((s) => s.toJson()).toList(),
+      'routeToShelter': routeToShelter?.toJson(),
+      'focusedId': focus?.id,
+      'focusMode': focus != null ? 'earthquake' : 'gps',
       'showFaultLines': _settings.showFaultLines,
       'alarmThreshold': _settings.alarmThreshold,
     });
@@ -346,7 +406,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         builder: (_) => FullScreenMapScreen(
           earthquakes: list,
           selectedCity: city,
-          initialFocus: target ?? _focusedEarthquake,
+          initialFocus: focus ?? _focusedEarthquake,
           initialStyle: _mapStyle,
           showFaultLines: _settings.showFaultLines,
           alarmThreshold: _settings.alarmThreshold,
@@ -356,9 +416,40 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     );
   }
 
+  Future<String> _buildEmergencyStatusMessage({required bool isHelp}) async {
+    final lat = _settings.effectiveLatitude;
+    final lon = _settings.effectiveLongitude;
+    final battery = await _nativeMonitor.getBatteryLevel();
+    final batteryText = battery >= 0 ? ' • Pil: %$battery' : '';
+    final mapUrl = 'https://maps.google.com/?q=${lat.toStringAsFixed(5)},${lon.toStringAsFixed(5)}';
+
+    if (isHelp) {
+      return 'ACİL YARDIM LAZIM! Deprem sonrası yardım bekliyorum.\n'
+          'Konumum (${_settings.effectiveLocationLabel}): $mapUrl$batteryText\n'
+          '(Anadolu Deprem Radarı SOS)';
+    }
+    return 'GÜVENDEYİM, durumum iyi. Merak etmeyin.\n'
+        'Konumum (${_settings.effectiveLocationLabel}): $mapUrl$batteryText';
+  }
+
+  Future<void> _sendEmergencySms({required bool isHelp}) async {
+    final msg = await _buildEmergencyStatusMessage(isHelp: isHelp);
+    final phones = _settings.emergencyContacts.map((c) => c.phone).toList();
+    await _nativeMonitor.openSmsComposer(phones, msg);
+  }
+
+  Future<void> _sendEmergencyWhatsApp() async {
+    final msg = await _buildEmergencyStatusMessage(isHelp: false);
+    final phone = _settings.emergencyContacts.isNotEmpty
+        ? _settings.emergencyContacts.first.phone
+        : '';
+    await _nativeMonitor.openWhatsApp(phone, msg);
+  }
+
   Future<void> _triggerEmergencyAlert(
     Earthquake earthquake, {
     required bool isTest,
+    String? familyAlertNote,
   }) async {
     if (!mounted || _alertDialogOpen) return;
     _alertDialogOpen = true;
@@ -367,6 +458,14 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       playSound: _settings.soundEnabled,
       vibrate: _settings.vibrationEnabled,
     );
+
+    if (_settings.voiceAlertEnabled) {
+      final magStr = earthquake.magnitude.toStringAsFixed(1).replaceAll('.', ' nokta ');
+      final speech = familyAlertNote != null
+          ? 'Dikkat! $magStr büyüklüğünde deprem! $familyAlertNote'
+          : 'Dikkat! $magStr büyüklüğünde deprem! Çök, kapan, tutun!';
+      await _nativeMonitor.speakTurkish(speech);
+    }
 
     if (!mounted) {
       _alertDialogOpen = false;
@@ -381,9 +480,15 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         return EmergencyAlertScreen(
           earthquake: earthquake,
           selectedCity: _settings.selectedCity,
+          userLat: _settings.effectiveLatitude,
+          userLon: _settings.effectiveLongitude,
+          locationLabel: _settings.effectiveLocationLabel,
+          familyAlertNote: familyAlertNote,
           isTestAlert: isTest,
+          onSendSafeMessage: () => _sendEmergencySms(isHelp: false),
           onSilence: () {
             _alarmService.stopSiren();
+            _nativeMonitor.stopSpeaking();
             _nativeMonitor.stopNativeAlarm();
           },
         );
@@ -391,6 +496,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     );
 
     await _alarmService.stopSiren();
+    await _nativeMonitor.stopSpeaking();
     await _nativeMonitor.stopNativeAlarm();
     _alertDialogOpen = false;
   }
@@ -399,15 +505,21 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     final city = _settings.selectedCity;
     final sample = Earthquake(
       id: 'test_${DateTime.now().millisecondsSinceEpoch}',
-      title: '${city.name.toUpperCase()} AÇIKLARI (TEST)',
+      title: '${city.name.toUpperCase()} AÇIKLARI (S-DALGASI TEST)',
       magnitude: _settings.alarmThreshold,
       depthKm: 8.4,
-      latitude: city.latitude,
-      longitude: city.longitude,
+      latitude: _settings.effectiveLatitude + 0.45,
+      longitude: _settings.effectiveLongitude + 0.35,
       dateTime: DateTime.now().toUtc(),
       provider: _activeProvider.apiKey,
     );
     _triggerEmergencyAlert(sample, isTest: true);
+  }
+
+  Future<void> _handleTestVoiceAlert() async {
+    await _nativeMonitor.speakTurkish(
+      'Dikkat! 5 nokta 2 büyüklüğünde deprem tespit edildi! Çök, kapan, tutun!',
+    );
   }
 
   Future<void> _handleTestNativeAlarm() async {
@@ -419,6 +531,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   Future<void> _handleStopNativeAlarm() async {
     await _alarmService.stopSiren();
+    await _nativeMonitor.stopSpeaking();
     await _nativeMonitor.stopNativeAlarm();
   }
 
@@ -434,6 +547,15 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     });
   }
 
+  Future<void> _toggleSosFlash() async {
+    final next = !_isSosFlashActive;
+    final ok = await _nativeMonitor.setSosFlashlight(next);
+    if (!mounted) return;
+    setState(() {
+      _isSosFlashActive = ok ? next : false;
+    });
+  }
+
   Future<void> _updateSettings(AppSettings updated) async {
     final providerChanged = updated.provider != _settings.provider;
     final intervalChanged = updated.refreshSeconds != _settings.refreshSeconds;
@@ -445,9 +567,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     await _nativeMonitor.syncConfig(updated);
     await _refreshNativeStatus();
 
-    if (intervalChanged) {
-      _restartPollingTimer();
-    }
+    if (intervalChanged) _restartPollingTimer();
     if (providerChanged) {
       _hasSeededHistory = false;
       _seenIds.clear();
@@ -482,6 +602,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         '${tr.second.toString().padLeft(2, '0')}';
   }
 
+  String get _providerBadgeLabel {
+    if (_activeProvider == EarthquakeProvider.allFast && _activeSources.isNotEmpty) {
+      return '${_activeSources.length} Kaynak';
+    }
+    return _usedFallback ? '${_activeProvider.label} (Yedek)' : _activeProvider.label;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -504,7 +631,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 ),
                 Text(
                   _settings.backgroundMonitorEnabled
-                      ? '7/24 Arka Plan Koruması Açık'
+                      ? '7/24 Korumalı • v4.0 Ultra-HD'
                       : 'Türkiye Anlık Deprem Takibi',
                   style: TextStyle(
                     fontSize: 10.5,
@@ -547,9 +674,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  _usedFallback
-                      ? '${_activeProvider.label} (Yedek)'
-                      : _activeProvider.label,
+                  _providerBadgeLabel,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -562,7 +687,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             ),
           ),
           IconButton(
-            tooltip: 'Yatay Tam Ekran Harita',
+            tooltip: '3D Canlı Yatay Harita',
             onPressed: () => _openFullScreenLandscapeMap(),
             icon: const Icon(Icons.fullscreen_rounded),
           ),
@@ -579,7 +704,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           _buildRadarTab(),
           EmergencyToolsTab(
             isWhistlePlaying: _isWhistlePlaying,
+            isSosFlashActive: _isSosFlashActive,
             onToggleWhistle: _toggleWhistle,
+            onToggleSosFlash: _toggleSosFlash,
             onTestAlarm: _handleTestAlarm,
             onTestNativeAlarm: _handleTestNativeAlarm,
             onStopNativeAlarm: _handleStopNativeAlarm,
@@ -589,6 +716,11 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             nightGuardThresholdG: _settings.nightGuardThresholdG,
             seismographSamples: _seismographSamples,
             currentG: _currentG,
+            earthquakes: _allEarthquakes,
+            familyCities: _settings.familyCities,
+            emergencyContacts: _settings.emergencyContacts,
+            nearbyShelters: _nearbyShelters,
+            isLoadingShelters: _isLoadingShelters,
             onToggleNightGuard: (enabled) => _updateSettings(
               _settings.copyWith(nightGuardEnabled: enabled),
             ),
@@ -603,6 +735,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             onRequestLocationPermission: () async {
               await _refreshGpsLocation(centerMap: false, askPermission: true);
             },
+            onSendSafeSms: () => _sendEmergencySms(isHelp: false),
+            onSendHelpSms: () => _sendEmergencySms(isHelp: true),
+            onSendWhatsAppSafe: _sendEmergencyWhatsApp,
+            onRefreshShelters: () => _loadShelters(fetchRemote: true),
+            onRouteToShelter: (shelter) =>
+                _openFullScreenLandscapeMap(routeToShelter: shelter),
+            onOpenContactsSetup: () => setState(() => _selectedTab = 2),
           ),
           SettingsTab(
             settings: _settings,
@@ -610,6 +749,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             onChanged: _updateSettings,
             onTestAlarm: _handleTestAlarm,
             onTestNativeAlarm: _handleTestNativeAlarm,
+            onTestVoiceAlert: _handleTestVoiceAlert,
             onRequestNotificationPermission: () async {
               await _nativeMonitor.requestNotificationPermission();
               await _refreshNativeStatus();
@@ -636,10 +776,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           NavigationDestination(
             icon: Icon(
               Icons.health_and_safety_outlined,
-              color: _isWhistlePlaying ? RadarColors.criticalRed : null,
+              color: (_isWhistlePlaying || _isSosFlashActive) ? RadarColors.criticalRed : null,
             ),
             selectedIcon: const Icon(Icons.health_and_safety_rounded),
-            label: 'Acil Durum',
+            label: 'Acil & SOS',
           ),
           const NavigationDestination(
             icon: Icon(Icons.tune_outlined),
@@ -810,10 +950,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                       const SizedBox(width: 6),
                       Text(
                         'Son: $_lastUpdatedLabel',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: RadarColors.textMuted,
-                        ),
+                        style: const TextStyle(fontSize: 10.5, color: RadarColors.textMuted),
                       ),
                     ],
                   ),
@@ -862,7 +999,6 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           ],
         );
 
-        // Telefon yatay tutulduğunda: solda geniş kuş bakışı harita (%62), sağda canlı akış!
         if (isLandscape) {
           return Row(
             children: [
@@ -873,15 +1009,11 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   child: mapWidget,
                 ),
               ),
-              Expanded(
-                flex: 38,
-                child: feedColumn,
-              ),
+              Expanded(flex: 38, child: feedColumn),
             ],
           );
         }
 
-        // Dikey görünüm: üstte yüksek kuş bakışı harita, altta canlı liste
         return Column(
           children: [
             Padding(
@@ -1011,7 +1143,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                       const SizedBox(height: 3),
                       Text(
                         'Derinlik: ${eq.depthKm.toStringAsFixed(1)} km  •  '
-                        '$locLabel: ${distanceKm.round()} km',
+                        '$locLabel: ${distanceKm.round()} km  •  ${eq.providerLabel}',
                         style: const TextStyle(
                           color: RadarColors.textSecondary,
                           fontSize: 11.5,

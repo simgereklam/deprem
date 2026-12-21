@@ -20,6 +20,8 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.speech.tts.TextToSpeech
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -38,10 +40,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 7/24 arka planda çalışan gerçek deprem takip ve acil uyarı ön plan servisi.
- * - Kandilli + AFAD canlı API'lerini yedekli olarak dinler.
- * - İsteğe bağlı olarak donanım ivmeölçeri ile Gece Sarsıntı Nöbeti tutar.
- * - Eşik üstü yeni depremde ALARM ses kanalından siren, güçlü titreşim ve tam ekran bildirim tetikler.
+ * 7/24 arka planda çalışan ultra hızlı 3'lü deprem takip ve acil uyarı servisi.
+ * - Kandilli + AFAD + EMSC canlı API'lerini yedekli/paralel dinler.
+ * - Kullanıcının GPS konumu + kayıtlı Aile Şehirleri için özel uyarı üretir.
+ * - Türkçe sesli anons (TTS), ALARM kanalından siren, güçlü titreşim ve tam ekran bildirim tetikler.
  */
 class EarthquakeMonitorService : Service(), SensorEventListener {
 
@@ -62,17 +64,29 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             private set
     }
 
+    private data class BgQuake(
+        val id: String,
+        val title: String,
+        val mag: Double,
+        val depthKm: Double,
+        val lat: Double,
+        val lon: Double,
+        val eventMs: Long,
+        val providerLabel: String
+    )
+
     private var scheduler: ScheduledExecutorService? = null
     private var pollTask: ScheduledFuture<*>? = null
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var sensorManager: SensorManager? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
 
     private var hasSeededHistory = false
     private val seenIds = LinkedHashSet<String>()
 
-    // İvmeölçer yerçekimi filtresi ve sarsıntı algılama durumu
     private val gravity = floatArrayOf(0f, 0f, 9.81f)
     private var shakeStartMs: Long = 0L
     private var lastSensorAlarmMs: Long = 0L
@@ -85,6 +99,22 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         vibrator = resolveVibrator()
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         scheduler = Executors.newSingleThreadScheduledExecutor()
+        try {
+            tts = TextToSpeech(applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    tts?.language = Locale.forLanguageTag("tr-TR")
+                    tts?.setSpeechRate(1.02f)
+                    tts?.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -119,7 +149,8 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
                     depthKm = 8.4,
                     distanceKm = 24.0,
                     provider = "Sistem Testi",
-                    isLocalSensor = false
+                    isLocalSensor = false,
+                    familyAlertNote = null
                 )
                 return START_STICKY
             }
@@ -136,6 +167,11 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         isRunning = false
         stopAlarmPlayback()
         unregisterSeismograph()
+        try {
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        tts = null
         pollTask?.cancel(true)
         scheduler?.shutdownNow()
         super.onDestroy()
@@ -158,7 +194,13 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
     private fun buildMonitorNotification(): Notification {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val provider = if (prefs.getString("provider", "kandilli") == "afad") "AFAD" else "Kandilli"
+        val rawProvider = prefs.getString("provider", "all") ?: "all"
+        val provider = when (rawProvider) {
+            "afad" -> "AFAD"
+            "emsc" -> "EMSC"
+            "kandilli" -> "Kandilli"
+            else -> "3'lü Hızlı (Kandilli+AFAD+EMSC)"
+        }
         val threshold = prefs.getFloat("alarmThreshold", 4.5f)
         val city = prefs.getString("cityName", "İstanbul") ?: "İstanbul"
         val nightGuard = prefs.getBoolean("nightGuardEnabled", false)
@@ -173,10 +215,10 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val nightText = if (nightGuard) " • Gece Sensörü Açık" else ""
+        val nightText = if (nightGuard) " • Gece Sensörü" else ""
         val contentText = String.format(
             Locale.forLanguageTag("tr-TR"),
-            "%s aktif • Eşik M ≥ %.1f • %s%s",
+            "%s • M ≥ %.1f • %s%s",
             provider,
             threshold,
             city,
@@ -191,7 +233,7 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         }
 
         return builder
-            .setContentTitle("Anadolu Deprem Radarı • 7/24 İzleme")
+            .setContentTitle("Anadolu Deprem Radarı • 7/24 Koruma")
             .setContentText(contentText)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(pendingOpen)
@@ -208,7 +250,7 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             "7/24 Deprem İzleme Servisi",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Arka planda Kandilli ve AFAD canlı deprem takibini açık tutar."
+            description = "Arka planda Kandilli, AFAD ve EMSC canlı deprem takibini açık tutar."
             setShowBadge(false)
         }
 
@@ -244,81 +286,172 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.getBoolean("backgroundEnabled", true)) return
 
-        val preferred = prefs.getString("provider", "kandilli") ?: "kandilli"
-        val fallback = if (preferred == "afad") "kandilli" else "afad"
+        val preferred = prefs.getString("provider", "all") ?: "all"
+        val combined = mutableListOf<BgQuake>()
 
-        val body = fetchProviderJson(preferred) ?: fetchProviderJson(fallback) ?: return
-        try {
-            val root = JSONObject(body)
-            val result = root.optJSONArray("result") ?: return
-            val threshold = prefs.getFloat("alarmThreshold", 4.5f).toDouble()
-            val onlyNear = prefs.getBoolean("onlyNearCity", false)
-            val radiusKm = prefs.getFloat("alarmRadiusKm", 300f).toDouble()
-            val cityLat = prefs.getFloat("cityLat", 41.0082f).toDouble()
-            val cityLon = prefs.getFloat("cityLon", 28.9784f).toDouble()
+        when (preferred) {
+            "afad" -> {
+                combined.addAll(fetchOrhanList("afad"))
+                if (combined.isEmpty()) combined.addAll(fetchOrhanList("kandilli"))
+            }
+            "kandilli" -> {
+                combined.addAll(fetchOrhanList("kandilli"))
+                if (combined.isEmpty()) combined.addAll(fetchOrhanList("afad"))
+            }
+            "emsc" -> {
+                combined.addAll(fetchEmscList())
+                if (combined.isEmpty()) combined.addAll(fetchOrhanList("kandilli"))
+            }
+            else -> {
+                // 3'lü Ultra Hızlı: Kandilli + AFAD + EMSC birleştirilir!
+                combined.addAll(fetchOrhanList("kandilli"))
+                combined.addAll(fetchOrhanList("afad"))
+                combined.addAll(fetchEmscList())
+            }
+        }
 
-            if (!hasSeededHistory) {
-                for (i in 0 until result.length()) {
-                    val item = result.optJSONObject(i) ?: continue
-                    val id = extractId(item)
-                    if (id.isNotEmpty()) seenIds.add(id)
+        if (combined.isEmpty()) return
+        combined.sortByDescending { it.eventMs }
+
+        val threshold = prefs.getFloat("alarmThreshold", 4.5f).toDouble()
+        val onlyNear = prefs.getBoolean("onlyNearCity", false)
+        val radiusKm = prefs.getFloat("alarmRadiusKm", 300f).toDouble()
+        val cityLat = prefs.getFloat("cityLat", 41.0082f).toDouble()
+        val cityLon = prefs.getFloat("cityLon", 28.9784f).toDouble()
+        val familyCities = parseFamilyCities(prefs.getString("familyCitiesJson", "[]") ?: "[]")
+
+        if (!hasSeededHistory) {
+            for (q in combined) {
+                seenIds.add(q.id)
+            }
+            hasSeededHistory = true
+            return
+        }
+
+        val nowMs = System.currentTimeMillis()
+        for (q in combined) {
+            if (!seenIds.add(q.id)) continue
+            if (seenIds.size > 500) {
+                val it = seenIds.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
                 }
-                hasSeededHistory = true
-                return
             }
 
-            val nowMs = System.currentTimeMillis()
+            if (q.mag < threshold) continue
+            val ageMinutes = (nowMs - q.eventMs) / 60000L
+            if (ageMinutes > 20L) continue
+
+            val distUserKm = haversineKm(q.lat, q.lon, cityLat, cityLon)
+            var matchedFamilyNote: String? = null
+            for (fc in familyCities) {
+                val dFam = haversineKm(q.lat, q.lon, fc.second, fc.third)
+                if (dFam <= radiusKm) {
+                    matchedFamilyNote = "Ailenizin bulunduğu ${fc.first} iline ${dFam.toInt()} km!"
+                    break
+                }
+            }
+
+            if (onlyNear && distUserKm > radiusKm && matchedFamilyNote == null) continue
+
+            triggerNativeAlarm(
+                title = q.title,
+                magnitude = q.mag,
+                depthKm = q.depthKm,
+                distanceKm = distUserKm,
+                provider = q.providerLabel,
+                isLocalSensor = false,
+                familyAlertNote = matchedFamilyNote
+            )
+            break
+        }
+    }
+
+    private fun parseFamilyCities(rawJson: String): List<Triple<String, Double, Double>> {
+        val list = mutableListOf<Triple<String, Double, Double>>()
+        try {
+            val arr = JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "")
+                val lat = obj.optDouble("lat", Double.NaN)
+                val lon = obj.optDouble("lon", Double.NaN)
+                if (name.isNotEmpty() && !lat.isNaN() && !lon.isNaN()) {
+                    list.add(Triple(name, lat, lon))
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return list
+    }
+
+    private fun fetchOrhanList(provider: String): List<BgQuake> {
+        val body = httpGet("https://api.orhanaydogdu.com.tr/deprem/$provider/live?limit=20") ?: return emptyList()
+        val out = mutableListOf<BgQuake>()
+        try {
+            val root = JSONObject(body)
+            val result = root.optJSONArray("result") ?: return emptyList()
             for (i in 0 until result.length()) {
                 val item = result.optJSONObject(i) ?: continue
                 val id = extractId(item)
-                if (id.isEmpty() || !seenIds.add(id)) continue
-
-                // Bellek taşmasını önle
-                if (seenIds.size > 400) {
-                    val it = seenIds.iterator()
-                    if (it.hasNext()) {
-                        it.next()
-                        it.remove()
-                    }
-                }
-
-                val mag = item.optDouble("mag", 0.0)
-                if (mag < threshold) continue
-
-                val eventMs = extractEventTimeMs(item)
-                val ageMinutes = (nowMs - eventMs) / 60000L
-                if (ageMinutes > 20L) continue
-
+                val mag = item.optDouble("mag", Double.NaN)
                 val geo = item.optJSONObject("geojson")
                 val coords = geo?.optJSONArray("coordinates")
                 val lon = coords?.optDouble(0, Double.NaN) ?: Double.NaN
                 val lat = coords?.optDouble(1, Double.NaN) ?: Double.NaN
-                val distKm = if (!lat.isNaN() && !lon.isNaN()) {
-                    haversineKm(lat, lon, cityLat, cityLon)
-                } else {
-                    0.0
-                }
-
-                if (onlyNear && distKm > radiusKm) continue
-
+                if (id.isEmpty() || mag.isNaN() || lat.isNaN() || lon.isNaN()) continue
                 val title = item.optString("title", "Bilinmeyen Konum")
                 val depth = item.optDouble("depth", 0.0)
-                val prov = if (item.optString("provider", preferred) == "afad") "AFAD" else "Kandilli"
-                triggerNativeAlarm(title, mag, depth, distKm, prov, isLocalSensor = false)
-                break
+                val eventMs = extractEventTimeMs(item)
+                val label = if (item.optString("provider", provider) == "afad") "AFAD" else "Kandilli"
+                out.add(BgQuake(id, title, mag, depth, lat, lon, eventMs, label))
             }
         } catch (_: Exception) {
-            // Geçici JSON hatasında sessizce sonraki döngüyü bekle
         }
+        return out
     }
 
-    private fun fetchProviderJson(provider: String): String? {
+    private fun fetchEmscList(): List<BgQuake> {
+        val url = "https://www.seismicportal.eu/fdsnws/event/1/query?limit=15&format=json&minlat=35.0&maxlat=43.0&minlon=25.0&maxlon=45.5"
+        val body = httpGet(url) ?: return emptyList()
+        val out = mutableListOf<BgQuake>()
+        try {
+            val root = JSONObject(body)
+            val features = root.optJSONArray("features") ?: return emptyList()
+            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            for (i in 0 until features.length()) {
+                val feat = features.optJSONObject(i) ?: continue
+                val props = feat.optJSONObject("properties") ?: continue
+                val id = feat.optString("id", "").trim()
+                val mag = props.optDouble("mag", Double.NaN)
+                val lat = props.optDouble("lat", Double.NaN)
+                val lon = props.optDouble("lon", Double.NaN)
+                if (id.isEmpty() || mag.isNaN() || lat.isNaN() || lon.isNaN()) continue
+                val depth = props.optDouble("depth", 7.0)
+                val region = props.optString("flynn_region", "Türkiye").trim()
+                val rawTime = props.optString("time", "").take(19)
+                val eventMs = try {
+                    isoFormat.parse(rawTime)?.time ?: System.currentTimeMillis()
+                } catch (_: Exception) {
+                    System.currentTimeMillis()
+                }
+                out.add(BgQuake("emsc_$id", region, mag, depth, lat, lon, eventMs, "EMSC"))
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun httpGet(urlStr: String): String? {
         var conn: HttpURLConnection? = null
         return try {
-            val url = URL("https://api.orhanaydogdu.com.tr/deprem/$provider/live?limit=25")
+            val url = URL(urlStr)
             conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
+                connectTimeout = 7000
+                readTimeout = 7000
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json; charset=utf-8")
             }
@@ -426,7 +559,8 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
                     depthKm = 0.0,
                     distanceKm = 0.0,
                     provider = "Cihaz Sensörü",
-                    isLocalSensor = true
+                    isLocalSensor = true,
+                    familyAlertNote = null
                 )
             }
         } else {
@@ -436,21 +570,22 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
-    // ==================== GERÇEK ALARM SİRENİ, TİTREŞİM VE TAM EKRAN BİLDİRİM ====================
+    // ==================== GERÇEK ALARM SİRENİ, TÜRKÇE SESLİ ANONS & BİLDİRİM ====================
     private fun triggerNativeAlarm(
         title: String,
         magnitude: Double,
         depthKm: Double,
         distanceKm: Double,
         provider: String,
-        isLocalSensor: Boolean
+        isLocalSensor: Boolean,
+        familyAlertNote: String?
     ) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val playSound = prefs.getBoolean("soundEnabled", true)
         val vibrate = prefs.getBoolean("vibrationEnabled", true)
+        val voiceAlert = prefs.getBoolean("voiceAlertEnabled", true)
         val city = prefs.getString("cityName", "İstanbul") ?: "İstanbul"
 
-        // Kısa wake-lock ile işlemciyi uyanık tut
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock?.let { if (it.isHeld) it.release() }
@@ -462,6 +597,28 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
         if (playSound) startAlarmSiren()
         if (vibrate) startAlarmVibration()
+        if (voiceAlert && ttsReady) {
+            val spoken = if (isLocalSensor) {
+                "Dikkat! Deprem sarsıntısı algılandı! Çök, kapan, tutun!"
+            } else if (familyAlertNote != null) {
+                String.format(
+                    Locale.forLanguageTag("tr-TR"),
+                    "Dikkat! %.1f büyüklüğünde deprem! %s",
+                    magnitude,
+                    familyAlertNote
+                )
+            } else {
+                String.format(
+                    Locale.forLanguageTag("tr-TR"),
+                    "Dikkat! %.1f büyüklüğünde deprem! Çök, kapan, tutun!",
+                    magnitude
+                )
+            }
+            try {
+                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "bg_quake_voice")
+            } catch (_: Exception) {
+            }
+        }
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -488,6 +645,8 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
         val headline = if (isLocalSensor) {
             "SİSMİK SARSINTI ALGILANDI!"
+        } else if (familyAlertNote != null) {
+            String.format(Locale.forLanguageTag("tr-TR"), "AİLE ŞEHRİ UYARISI • M %.1f", magnitude)
         } else {
             String.format(Locale.forLanguageTag("tr-TR"), "DEPREM UYARISI • M %.1f", magnitude)
         }
@@ -495,9 +654,11 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         val body = if (isLocalSensor) {
             "Cihaz sensörü sürekli sarsıntı tespit etti! ÇÖK • KAPAN • TUTUN"
         } else {
+            val familyPart = if (familyAlertNote != null) "$familyAlertNote • " else ""
             String.format(
                 Locale.forLanguageTag("tr-TR"),
-                "%s • Derinlik: %.1f km • %s: %d km (%s) — ÇÖK • KAPAN • TUTUN",
+                "%s%s • Derinlik: %.1f km • %s: %d km (%s) — ÇÖK • KAPAN • TUTUN",
+                familyPart,
                 title,
                 depthKm,
                 city,
@@ -583,6 +744,10 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
     private fun stopAlarmPlayback() {
         stopAlarmSirenOnly()
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
         try {
             vibrator?.cancel()
         } catch (_: Exception) {

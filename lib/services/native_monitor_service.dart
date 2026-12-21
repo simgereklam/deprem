@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/services.dart';
 import '../models/app_settings.dart';
 
@@ -8,12 +9,16 @@ class NativeMonitorStatus {
   final bool hasNotificationPermission;
   final bool batteryOptimizationIgnored;
   final bool hasLocationPermission;
+  final bool sosFlashlightActive;
+  final int batteryLevel;
 
   const NativeMonitorStatus({
     this.serviceRunning = false,
     this.hasNotificationPermission = true,
     this.batteryOptimizationIgnored = false,
     this.hasLocationPermission = false,
+    this.sosFlashlightActive = false,
+    this.batteryLevel = -1,
   });
 }
 
@@ -30,12 +35,17 @@ class NativeGpsFix {
   });
 }
 
-/// Android Kotlin EarthquakeMonitorService, canlı GPS ve donanım sismografı ile haberleşir.
+/// Android Kotlin EarthquakeMonitorService, canlı GPS, TTS, SOS Flaş ve SMS köprüsü.
 class NativeMonitorService {
   static const MethodChannel _channel = MethodChannel('com.simgereklam.deprem/monitor');
   static const EventChannel _seismographChannel = EventChannel('com.simgereklam.deprem/seismograph');
 
   Future<bool> syncConfig(AppSettings settings) async {
+    final familyCitiesJson = json.encode(
+      settings.familyCities
+          .map((c) => {'name': c.name, 'lat': c.latitude, 'lon': c.longitude})
+          .toList(),
+    );
     try {
       final ok = await _channel.invokeMethod<bool>('syncConfig', {
         'backgroundEnabled': settings.backgroundMonitorEnabled,
@@ -47,10 +57,12 @@ class NativeMonitorService {
         'cityLon': settings.effectiveLongitude,
         'soundEnabled': settings.soundEnabled,
         'vibrationEnabled': settings.vibrationEnabled,
+        'voiceAlertEnabled': settings.voiceAlertEnabled,
         'onlyNearCity': settings.onlyNearCityAlarm,
         'alarmRadiusKm': settings.alarmRadiusKm,
         'nightGuardEnabled': settings.nightGuardEnabled,
         'nightGuardThresholdG': settings.nightGuardThresholdG,
+        'familyCitiesJson': familyCitiesJson,
       });
       return ok ?? false;
     } catch (_) {
@@ -67,6 +79,8 @@ class NativeMonitorService {
         hasNotificationPermission: map['hasNotificationPermission'] != false,
         batteryOptimizationIgnored: map['batteryOptimizationIgnored'] == true,
         hasLocationPermission: map['hasLocationPermission'] == true,
+        sosFlashlightActive: map['sosFlashlightActive'] == true,
+        batteryLevel: (map['batteryLevel'] as num?)?.toInt() ?? -1,
       );
     } catch (_) {
       return const NativeMonitorStatus();
@@ -124,6 +138,69 @@ class NativeMonitorService {
     try {
       await _channel.invokeMethod<void>('stopNativeAlarm');
     } catch (_) {}
+  }
+
+  Future<void> speakTurkish(String text) async {
+    try {
+      await _channel.invokeMethod<void>('speakTurkish', {'text': text});
+    } catch (_) {}
+  }
+
+  Future<void> stopSpeaking() async {
+    try {
+      await _channel.invokeMethod<void>('stopSpeaking');
+    } catch (_) {}
+  }
+
+  Future<bool> setSosFlashlight(bool enabled) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('setSosFlashlight', {'enabled': enabled});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<int> getBatteryLevel() async {
+    try {
+      final level = await _channel.invokeMethod<int>('getBatteryLevel');
+      return level ?? -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  Future<bool> openSmsComposer(List<String> phones, String message) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openSmsComposer', {
+        'phones': phones,
+        'message': message,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openWhatsApp(String phone, String message) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openWhatsApp', {
+        'phone': phone,
+        'message': message,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> shareText(String message) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('shareText', {'message': message});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> open3DMap(String payloadJson) async {

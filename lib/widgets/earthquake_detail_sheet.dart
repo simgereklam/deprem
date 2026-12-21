@@ -112,6 +112,13 @@ class EarthquakeDetailSheet extends StatelessWidget {
                             _badge(earthquake.severityLabel, color),
                             const SizedBox(width: 6),
                             _badge(earthquake.providerLabel, RadarColors.infoCyan),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: _badge(
+                                earthquake.estimatedFeltLabelAt(distanceKm),
+                                RadarColors.warningAmber,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 6),

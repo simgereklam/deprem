@@ -2,8 +2,10 @@ import 'dart:math' as math;
 
 /// Deprem veri kaynağı sağlayıcısı.
 enum EarthquakeProvider {
+  allFast('all', "3'lü Hızlı"),
   kandilli('kandilli', 'Kandilli'),
-  afad('afad', 'AFAD');
+  afad('afad', 'AFAD'),
+  emsc('emsc', 'EMSC');
 
   final String apiKey;
   final String label;
@@ -11,8 +13,17 @@ enum EarthquakeProvider {
   const EarthquakeProvider(this.apiKey, this.label);
 
   static EarthquakeProvider fromKey(String? key) {
-    if (key == 'afad') return EarthquakeProvider.afad;
-    return EarthquakeProvider.kandilli;
+    switch (key) {
+      case 'kandilli':
+        return EarthquakeProvider.kandilli;
+      case 'afad':
+        return EarthquakeProvider.afad;
+      case 'emsc':
+        return EarthquakeProvider.emsc;
+      case 'all':
+      default:
+        return EarthquakeProvider.allFast;
+    }
   }
 }
 
@@ -36,7 +47,6 @@ class NearbyCity {
 
   factory NearbyCity.fromJson(Map<String, dynamic> json) {
     final rawDist = double.tryParse(json['distance']?.toString() ?? '') ?? 0.0;
-    // API mesafeyi metre cinsinden döndürür.
     return NearbyCity(
       name: (json['name'] ?? 'Bilinmiyor').toString(),
       distanceKm: rawDist / 1000.0,
@@ -134,11 +144,62 @@ class Earthquake {
     );
   }
 
+  /// EMSC (Avrupa-Akdeniz Sismoloji Merkezi) GeoJSON özelliğini ayrıştırır.
+  static Earthquake? tryFromEmscFeature(Map<String, dynamic> feature) {
+    final props = feature['properties'];
+    if (props is! Map<String, dynamic>) return null;
+
+    final rawMag = double.tryParse(props['mag']?.toString() ?? '');
+    final lat = double.tryParse(props['lat']?.toString() ?? '');
+    final lon = double.tryParse(props['lon']?.toString() ?? '');
+    if (rawMag == null || lat == null || lon == null) return null;
+
+    final depth = double.tryParse(props['depth']?.toString() ?? '') ?? 7.0;
+    final rawTime = (props['time'] ?? '').toString().trim();
+    final parsedDate = DateTime.tryParse(rawTime)?.toUtc() ?? DateTime.now().toUtc();
+    final rawId = (feature['id'] ?? props['unid'] ?? '').toString().trim();
+    final id = rawId.isNotEmpty
+        ? 'emsc_$rawId'
+        : 'emsc_${parsedDate.millisecondsSinceEpoch}_${lat.toStringAsFixed(2)}';
+
+    final rawRegion = (props['flynn_region'] ?? 'Türkiye').toString().trim();
+    final title = _translateEmscRegion(rawRegion);
+
+    return Earthquake(
+      id: id,
+      title: title,
+      magnitude: rawMag,
+      depthKm: depth,
+      latitude: lat,
+      longitude: lon,
+      dateTime: parsedDate,
+      provider: 'emsc',
+    );
+  }
+
+  static String _translateEmscRegion(String raw) {
+    final upper = raw.toUpperCase();
+    const map = {
+      'WESTERN TURKEY': 'BATI ANADOLU (EMSC)',
+      'CENTRAL TURKEY': 'İÇ ANADOLU (EMSC)',
+      'EASTERN TURKEY': 'DOĞU ANADOLU (EMSC)',
+      'NORTHERN TURKEY': 'KUZEY ANADOLU (EMSC)',
+      'SOUTHERN TURKEY': 'GÜNEY ANADOLU (EMSC)',
+      'AEGEAN SEA': 'EGE DENİZİ (EMSC)',
+      'MEDITERRANEAN SEA': 'AKDENİZ (EMSC)',
+      'BLACK SEA': 'KARADENİZ (EMSC)',
+      'MARMARA SEA': 'MARMARA DENİZİ (EMSC)',
+      'DODECANESE ISLANDS, GREECE': 'ONİKİ ADALAR / EGE (EMSC)',
+      'CYPRUS REGION': 'KIBRIS AÇIKLARI (EMSC)',
+      'TURKEY-SYRIA BORDER REGION': 'TÜRKİYE-SURİYE SINIRI (EMSC)',
+      'TURKEY-IRAN BORDER REGION': 'TÜRKİYE-İRAN SINIRI (EMSC)',
+    };
+    return map[upper] ?? raw;
+  }
+
   static DateTime _parseDateTime(String dateStr, int? createdAtEpochSeconds) {
-    // Öncelik: "2026-12-21 14:01:26" veya "2026.12.21 14:01:26" (Türkiye saati UTC+3)
     if (dateStr.isNotEmpty) {
       final normalized = dateStr.replaceAll('.', '-').replaceFirst(' ', 'T');
-      // Zaman dilimi yoksa Türkiye (UTC+03:00) olarak yorumla
       final hasZone = normalized.endsWith('Z') ||
           RegExp(r'[+-]\d{2}:\d{2}$').hasMatch(normalized);
       final parsed = DateTime.tryParse(hasZone ? normalized : '$normalized+03:00');
@@ -213,7 +274,11 @@ class Earthquake {
   }
 
   /// Kaynak kurumun görünen adı.
-  String get providerLabel => provider == 'afad' ? 'AFAD' : 'Kandilli';
+  String get providerLabel {
+    if (provider == 'afad') return 'AFAD';
+    if (provider == 'emsc') return 'EMSC';
+    return 'Kandilli';
+  }
 
   /// Verilen koordinata Haversine formülüyle kuş uçuşu mesafe (km).
   double distanceKmTo(double targetLat, double targetLon) {
@@ -239,6 +304,24 @@ class Earthquake {
   double estimatedSWaveSeconds(double surfaceDistanceKm) {
     final hypo = math.sqrt(surfaceDistanceKm * surfaceDistanceKm + depthKm * depthKm);
     return hypo / 3.5;
+  }
+
+  /// Belirli bir mesafede tahmini Mercalli hissedilen şiddeti (MMI 1..10).
+  double estimatedMmiAt(double surfaceDistanceKm) {
+    final hypo = math.sqrt(surfaceDistanceKm * surfaceDistanceKm + depthKm * depthKm + 25.0);
+    final raw = 1.5 * magnitude - 3.2 * (math.log(hypo) / math.ln10) + 3.1;
+    return raw.clamp(1.0, 10.0);
+  }
+
+  /// Tahmini hissedilen şiddetin Türkçe açıklaması.
+  String estimatedFeltLabelAt(double surfaceDistanceKm) {
+    final mmi = estimatedMmiAt(surfaceDistanceKm);
+    if (mmi >= 6.5) return 'Çok Şiddetli (MMI VII+)';
+    if (mmi >= 5.5) return 'Şiddetli (MMI VI)';
+    if (mmi >= 4.5) return 'Orta-Güçlü (MMI V)';
+    if (mmi >= 3.5) return 'Hafif Hissedilir (MMI IV)';
+    if (mmi >= 2.5) return 'Zayıf (MMI III)';
+    return 'Hissedilmez';
   }
 
   static double _degToRad(double deg) => deg * (math.pi / 180.0);

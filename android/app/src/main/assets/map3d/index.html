@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Anadolu Deprem Radarı 3D HD</title>
+  <title>Anadolu Deprem Radarı 3D v4.0</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css" />
   <style>
     * {
@@ -106,7 +106,7 @@
     }
 
     .user-badge {
-      background: rgba(6, 12, 24, 0.9);
+      background: rgba(6, 12, 24, 0.92);
       border: 1.3px solid #38bdf8;
       color: #7dd3fc;
       font-size: 10px;
@@ -162,6 +162,83 @@
       box-shadow: 0 0 12px #00f5a0;
     }
 
+    /* Aile Şehri Pini */
+    .family-marker {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .family-badge {
+      background: rgba(24, 14, 6, 0.9);
+      border: 1.2px solid #ffb020;
+      color: #ffd166;
+      font-size: 9.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 7px;
+      margin-bottom: 3px;
+      white-space: nowrap;
+    }
+
+    .family-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #ffb020;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 10px #ffb020;
+    }
+
+    /* Toplanma Alanı & Hastane Pinleri */
+    .shelter-marker {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .shelter-badge {
+      background: rgba(5, 16, 12, 0.92);
+      border: 1.2px solid #00f5a0;
+      color: #a7f3d0;
+      font-size: 9.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 7px;
+      margin-bottom: 3px;
+      max-width: 165px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    .shelter-badge.hospital {
+      background: rgba(26, 6, 12, 0.92);
+      border-color: #ff4066;
+      color: #fda4af;
+    }
+
+    .shelter-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #00c880;
+      border: 2px solid #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      box-shadow: 0 0 12px rgba(0, 245, 160, 0.75);
+    }
+
+    .shelter-dot.hospital {
+      background: #e11d48;
+      box-shadow: 0 0 12px rgba(255, 64, 102, 0.8);
+    }
+
     /* Arama Sonucu Pini */
     .search-marker {
       display: flex;
@@ -209,18 +286,58 @@
       pointer-events: none;
     }
 
+    /* Canlı P/S Dalgası & Rota Bilgi Şeridi (alt dock üstünde) */
+    #wave-banner {
+      pointer-events: auto;
+      margin-bottom: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(16, 6, 12, 0.92);
+      border: 1.3px solid #ff3b5c;
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #ffe4e6;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+    }
+
+    #wave-banner.hidden {
+      display: none;
+    }
+
+    #toast-msg {
+      pointer-events: none;
+      margin-bottom: 6px;
+      background: rgba(6, 12, 24, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #e0f2fe;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+    }
+
+    #toast-msg.hidden {
+      display: none;
+    }
+
     /* Kapalıyken altta duran ince hızlı erişim kapsülü */
     #collapsed-bar {
       pointer-events: auto;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      background: rgba(7, 14, 26, 0.84);
+      gap: 5px;
+      background: rgba(7, 14, 26, 0.85);
       border: 1.2px solid rgba(0, 245, 160, 0.45);
       border-radius: 999px;
       padding: 4px 6px;
       backdrop-filter: blur(8px);
       box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6);
+      max-width: 100%;
+      overflow-x: auto;
     }
 
     #collapsed-bar.hidden {
@@ -230,12 +347,12 @@
     .mini-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       background: transparent;
       border: none;
       border-radius: 999px;
-      padding: 5px 11px;
-      font-size: 11.5px;
+      padding: 5px 10px;
+      font-size: 11px;
       font-weight: 800;
       color: #e8f3ff;
       cursor: pointer;
@@ -250,6 +367,11 @@
     .mini-pill.search-pill {
       background: rgba(255, 176, 32, 0.16);
       color: #ffd166;
+    }
+
+    .mini-pill.shelter-pill {
+      background: rgba(0, 245, 160, 0.16);
+      color: #6ee7b7;
     }
 
     .mini-pill:active {
@@ -268,13 +390,13 @@
     #bottom-dock {
       pointer-events: auto;
       width: 100%;
-      max-width: 1000px;
-      background: rgba(7, 13, 24, 0.91);
+      max-width: 1020px;
+      background: rgba(7, 13, 24, 0.92);
       border: 1.2px solid rgba(90, 140, 210, 0.48);
       border-radius: 18px;
       padding: 8px 10px;
       backdrop-filter: blur(10px);
-      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.7);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -284,12 +406,11 @@
       display: none;
     }
 
-    /* Arama Paneli (alt dock içinde) */
     #search-panel {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      background: rgba(12, 22, 40, 0.92);
+      background: rgba(12, 22, 40, 0.94);
       border: 1px solid rgba(56, 189, 248, 0.45);
       border-radius: 12px;
       padding: 7px 8px;
@@ -346,10 +467,6 @@
       cursor: pointer;
     }
 
-    .search-item:active {
-      background: rgba(56, 189, 248, 0.22);
-    }
-
     .search-item-title {
       font-size: 11.5px;
       font-weight: 700;
@@ -383,12 +500,11 @@
       padding: 4px 6px;
     }
 
-    /* Seçili deprem özet satırı */
     #focus-summary {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       padding: 5px 10px;
       border-radius: 11px;
       background: rgba(255, 255, 255, 0.06);
@@ -431,7 +547,13 @@
       color: #9bb4d6;
     }
 
-    /* Deprem yatay şeridi */
+    .fs-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
     #eq-strip {
       display: flex;
       gap: 7px;
@@ -486,7 +608,6 @@
       color: #8ea7c9;
     }
 
-    /* Alt buton satırı */
     .controls-row {
       display: flex;
       align-items: center;
@@ -533,6 +654,12 @@
       color: #ffb020;
     }
 
+    .ctrl-btn.red.active {
+      border-color: #ff3b5c;
+      background: rgba(255, 59, 92, 0.22);
+      color: #fda4af;
+    }
+
     .ctrl-btn.danger {
       border-color: rgba(255, 64, 102, 0.65);
       color: #ff6b8b;
@@ -540,24 +667,6 @@
 
     .ctrl-btn:active {
       transform: scale(0.95);
-    }
-
-    /* Alt bilgilendirme bildirimi */
-    #toast-msg {
-      pointer-events: none;
-      margin-bottom: 6px;
-      background: rgba(6, 12, 24, 0.9);
-      border: 1px solid rgba(56, 189, 248, 0.6);
-      border-radius: 999px;
-      padding: 5px 14px;
-      font-size: 11px;
-      font-weight: 700;
-      color: #e0f2fe;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
-    }
-
-    #toast-msg.hidden {
-      display: none;
     }
 
     #loading-badge {
@@ -583,10 +692,11 @@
 </head>
 <body>
   <div id="map"></div>
-  <div id="loading-badge">ULTRA-HD CANLI UYDU VE 3D HARİTA YÜKLENİYOR...</div>
+  <div id="loading-badge">ULTRA-HD 3D SİSMİK HARİTA v4.0 YÜKLENİYOR...</div>
 
-  <!-- YALNIZCA ALTTA KONTROL VE ARAMA PANELİ (ÜST EKRAN %100 BOŞ VE TEMİZ!) -->
+  <!-- YALNIZCA ALTTA KONTROL, ARAMA, P/S DALGA VE TOPLANMA ALANI PANELİ (ÜST %100 TEMİZ!) -->
   <div id="bottom-container">
+    <div id="wave-banner" class="hidden"></div>
     <div id="toast-msg" class="hidden"></div>
 
     <div id="collapsed-bar">
@@ -595,11 +705,11 @@
         <span id="handle-label">▲ Kontroller • Uydu HD</span>
       </button>
       <button id="btn-quick-search" class="mini-pill search-pill" type="button">🔍 Ara</button>
+      <button id="btn-quick-shelters" class="mini-pill shelter-pill" type="button">🏥 Toplanma</button>
       <button id="btn-quick-gps" class="mini-pill accent" type="button">📍 Konumum</button>
     </div>
 
     <div id="bottom-dock" class="hidden">
-      <!-- Canlı Yer, Sokak, İlçe, İl ve Deprem Arama Paneli -->
       <div id="search-panel" class="hidden">
         <div class="search-row">
           <input
@@ -622,7 +732,10 @@
             <div id="fs-meta" class="fs-meta">Derinlik • Saat • Uzaklık</div>
           </div>
         </div>
-        <button id="btn-fly-buildings" class="ctrl-btn active" type="button">🔎 HD Yakınlaş</button>
+        <div class="fs-actions">
+          <button id="btn-play-wave" class="ctrl-btn red" type="button">🌊 P/S Dalga</button>
+          <button id="btn-fly-buildings" class="ctrl-btn active" type="button">🔎 HD Yakınlaş</button>
+        </div>
       </div>
 
       <div id="eq-strip"></div>
@@ -631,6 +744,8 @@
         <button id="btn-back" class="ctrl-btn danger" type="button">← Geri</button>
         <button id="btn-search-toggle" class="ctrl-btn amber" type="button">🔍 Ara</button>
         <button id="btn-my-location" class="ctrl-btn cyan active" type="button">📍 Konumum</button>
+        <button id="btn-shelters" class="ctrl-btn active" type="button">🏥 Toplanma & Rota</button>
+        <button id="btn-mmi" class="ctrl-btn red active" type="button">🔥 Şiddet (MMI)</button>
         <button id="btn-mode-sat" class="ctrl-btn active" type="button">🛰️ Uydu HD</button>
         <button id="btn-mode-street" class="ctrl-btn" type="button">🗺️ Sokak HD</button>
         <button id="btn-mode-dark" class="ctrl-btn" type="button">🌙 3D Karanlık</button>
@@ -652,10 +767,12 @@
     (function () {
       'use strict';
 
-      // Android Map3DActivity'den aktarılan canlı deprem ve konum verileri
       let payload = {
         earthquakes: [],
         city: { name: 'İstanbul', lat: 41.0082, lon: 28.9784, isGps: false },
+        familyCities: [],
+        shelters: [],
+        routeToShelter: null,
         focusedId: null,
         focusMode: 'gps',
         showFaultLines: true,
@@ -674,6 +791,10 @@
       }
 
       const earthquakes = Array.isArray(payload.earthquakes) ? payload.earthquakes : [];
+      const familyCities = Array.isArray(payload.familyCities) ? payload.familyCities : [];
+      let shelters = Array.isArray(payload.shelters) ? payload.shelters : [];
+      const initialRouteTarget = payload.routeToShelter || null;
+
       const userLoc = {
         name: (payload.city && payload.city.name) ? payload.city.name : 'İstanbul',
         lat: (payload.city && Number.isFinite(Number(payload.city.lat))) ? Number(payload.city.lat) : 41.0082,
@@ -682,12 +803,13 @@
       };
       const alarmThreshold = Number(payload.alarmThreshold) || 4.5;
 
-      // Açılışta Android'den en taze GPS düzeltmesini dene
       tryFetchFreshGps(false);
 
       let showFaults = payload.showFaultLines !== false;
-      let currentMode = 'satellite'; // 'satellite' | 'street' | 'dark'
-      let show3DBuildings = false;   // Uydu HD'de binaların kristal net olması için varsayılan kapalı, tek dokunuşla açılır!
+      let showMmiRings = true;
+      let showShelters = true;
+      let currentMode = 'satellite';
+      let show3DBuildings = false;
       let is3DTilt = true;
       let isOrbiting = false;
       let dockOpen = false;
@@ -704,6 +826,12 @@
       let searchTimer = null;
       let toastTimer = null;
       const markerEntries = [];
+      const shelterMarkers = [];
+
+      // Canlı P/S şok dalgası simülasyonu durumu
+      let waveActive = false;
+      let waveStartMs = 0;
+      let waveEq = null;
 
       const hasExplicitEqFocus = Boolean(payload.focusedId);
       if (payload.focusedId) {
@@ -713,13 +841,13 @@
         focusedEq = earthquakes[0];
       }
 
-      // DOM elemanları
       const collapsedBarEl = document.getElementById('collapsed-bar');
       const dockEl = document.getElementById('bottom-dock');
       const handleEl = document.getElementById('dock-handle');
       const handleLabelEl = document.getElementById('handle-label');
       const loadingEl = document.getElementById('loading-badge');
       const toastEl = document.getElementById('toast-msg');
+      const waveBannerEl = document.getElementById('wave-banner');
       const eqStripEl = document.getElementById('eq-strip');
       const focusSummaryEl = document.getElementById('focus-summary');
       const fsMagEl = document.getElementById('fs-mag');
@@ -729,7 +857,6 @@
       const searchInputEl = document.getElementById('search-input');
       const searchResultsEl = document.getElementById('search-results');
 
-      // Hızlı yerel arama için Türkiye'nin büyük şehirleri (anında çevrimdışı yanıt)
       const TR_PLACES = [
         { name: 'İstanbul', lat: 41.0082, lon: 28.9784 },
         { name: 'Ankara', lat: 39.9334, lon: 32.8597 },
@@ -782,7 +909,7 @@
         if (toastTimer) clearTimeout(toastTimer);
         toastTimer = setTimeout(function () {
           toastEl.classList.add('hidden');
-        }, 2800);
+        }, 3200);
       }
 
       function tryFetchFreshGps(notifyIfMissing) {
@@ -823,13 +950,59 @@
         return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
       }
 
+      // Gerçek dünya kilometre cinsinden jeodezik çember poligonu oluşturur (P/S dalgası & MMI halkaları)
+      function makeGeoCircle(lon, lat, radiusKm, steps) {
+        const count = steps || 56;
+        const coords = [];
+        const dLat = radiusKm / 111.32;
+        const cosLat = Math.max(0.15, Math.cos(lat * Math.PI / 180));
+        const dLon = radiusKm / (111.32 * cosLat);
+        for (let i = 0; i <= count; i++) {
+          const theta = (i / count) * Math.PI * 2;
+          coords.push([lon + dLon * Math.cos(theta), lat + dLat * Math.sin(theta)]);
+        }
+        return [coords];
+      }
+
+      function buildMmiRingsGeoJson() {
+        if (!focusedEq || !showMmiRings) {
+          return { type: 'FeatureCollection', features: [] };
+        }
+        const mag = Number(focusedEq.mag) || 3.0;
+        const depth = Math.max(2, Number(focusedEq.depth) || 7.0);
+        // Büyüklük & derinliğe göre hissedilen etki yarıçapları (km)
+        const baseScale = Math.pow(10, 0.45 * (mag - 2.6));
+        const rStrong = Math.max(3, Math.min(80, baseScale * 4.5 - depth * 0.15));
+        const rModerate = Math.max(8, Math.min(180, baseScale * 11.5));
+        const rLight = Math.max(16, Math.min(340, baseScale * 24.0));
+
+        return {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { level: 'light', color: '#ffb020', fillOpacity: 0.08, lineOpacity: 0.45 },
+              geometry: { type: 'Polygon', coordinates: makeGeoCircle(focusedEq.lon, focusedEq.lat, rLight, 60) }
+            },
+            {
+              type: 'Feature',
+              properties: { level: 'moderate', color: '#ff5a36', fillOpacity: 0.13, lineOpacity: 0.62 },
+              geometry: { type: 'Polygon', coordinates: makeGeoCircle(focusedEq.lon, focusedEq.lat, rModerate, 56) }
+            },
+            {
+              type: 'Feature',
+              properties: { level: 'strong', color: '#ff1e56', fillOpacity: 0.22, lineOpacity: 0.85 },
+              geometry: { type: 'Polygon', coordinates: makeGeoCircle(focusedEq.lon, focusedEq.lat, rStrong, 48) }
+            }
+          ]
+        };
+      }
+
       function setDockOpen(open) {
         dockOpen = open;
         dockEl.classList.toggle('hidden', !open);
         collapsedBarEl.classList.toggle('hidden', open);
-        if (!open) {
-          setSearchOpen(false);
-        }
+        if (!open) setSearchOpen(false);
       }
 
       function setSearchOpen(open) {
@@ -838,9 +1011,7 @@
         document.getElementById('btn-search-toggle').classList.toggle('active', open);
         if (open) {
           setDockOpen(true);
-          setTimeout(function () {
-            searchInputEl.focus();
-          }, 80);
+          setTimeout(function () { searchInputEl.focus(); }, 80);
         } else {
           searchInputEl.blur();
         }
@@ -853,10 +1024,9 @@
           ? 'Sokak HD'
           : '3D Karanlık';
         const locTag = userLoc.isGps ? 'GPS' : userLoc.name;
-        handleLabelEl.textContent = '▲ ' + modeText + ' • ' + locTag + ' • ' + earthquakes.length;
+        handleLabelEl.textContent = '▲ ' + modeText + ' • ' + locTag;
       }
 
-      // Türkiye ana aktif fay hatları (GeoJSON)
       const faultLinesGeoJson = {
         type: 'FeatureCollection',
         features: [
@@ -898,18 +1068,21 @@
         ]
       };
 
-      // ==================== MAPLIBRE GL ULTRA-HD 3D HARİTA BAŞLATMA ====================
-      // Belirli bir depreme dokunulduysa ona odaklan, değilse kullanıcının gerçek GPS konumuna odaklan!
-      const startAtGps = !hasExplicitEqFocus && (userLoc.isGps || payload.focusMode === 'gps');
-      const initialCenter = startAtGps
+      const startAtRoute = Boolean(initialRouteTarget);
+      const startAtGps = !startAtRoute && !hasExplicitEqFocus && (userLoc.isGps || payload.focusMode === 'gps');
+      const initialCenter = startAtRoute
+        ? [initialRouteTarget.lon, initialRouteTarget.lat]
+        : startAtGps
         ? [userLoc.lon, userLoc.lat]
         : focusedEq
         ? [focusedEq.lon, focusedEq.lat]
         : [userLoc.lon, userLoc.lat];
-      const initialZoom = startAtGps
+      const initialZoom = startAtRoute
+        ? 16.4
+        : startAtGps
         ? (userLoc.isGps ? 16.5 : 12.2)
         : focusedEq
-        ? 15.6
+        ? 11.2
         : 6.2;
 
       map = new maplibregl.Map({
@@ -917,8 +1090,8 @@
         style: 'https://tiles.openfreemap.org/styles/liberty',
         center: initialCenter,
         zoom: initialZoom,
-        pitch: 52,
-        bearing: -10,
+        pitch: 50,
+        bearing: -8,
         minZoom: 4.5,
         maxZoom: 20.5,
         maxPitch: 75,
@@ -931,13 +1104,19 @@
         addOverlaySourcesAndLayers();
         applyMapMode(currentMode);
         mountMarkers();
+        mountFamilyMarkers();
+        mountShelterMarkers();
         renderEarthquakeStrip();
         updateFocusSummary();
         updateHandleLabel();
         loadingEl.classList.add('hidden');
         styleReady = true;
 
-        if (userLoc.isGps && startAtGps) {
+        if (initialRouteTarget) {
+          drawWalkingRouteTo(initialRouteTarget);
+        } else if (hasExplicitEqFocus && focusedEq) {
+          startWaveSimulation(focusedEq);
+        } else if (userLoc.isGps && startAtGps) {
           showToast('📍 Canlı GPS konumunuza odaklandı');
         }
       });
@@ -954,7 +1133,6 @@
         const style = map.getStyle();
         const layers = style.layers || [];
 
-        // 1. Gerçek 3D Dağ / Arazi Yükseltisi (AWS Terrarium DEM)
         if (!map.getSource('aws-terrain')) {
           map.addSource('aws-terrain', {
             type: 'raster-dem',
@@ -968,7 +1146,6 @@
           map.setTerrain({ source: 'aws-terrain', exaggeration: 1.35 });
         } catch (_) {}
 
-        // 2. Google ULTRA-HD Retina Uydu + Türkçe Sokak/Bina Etiketleri (zoom 20, scale=2 -> 512px)
         if (!map.getSource('google-hybrid-hd')) {
           map.addSource('google-hybrid-hd', {
             type: 'raster',
@@ -983,7 +1160,6 @@
           });
         }
 
-        // 3. Google ULTRA-HD Retina Sokak & Bina Planı (zoom 20, scale=2 -> 512px)
         if (!map.getSource('google-streets-hd')) {
           map.addSource('google-streets-hd', {
             type: 'raster',
@@ -998,7 +1174,6 @@
           });
         }
 
-        // Katman gruplarını ayır (Google HD üzerine yalnızca isteğe bağlı 3D Binalar ve Fay/Deprem gelsin)
         let building3dId = map.getLayer('building-3d') ? 'building-3d' : null;
         styleBaseLayerIds = [];
         styleRoadLayerIds = [];
@@ -1024,10 +1199,7 @@
               id: 'google-hybrid-layer',
               type: 'raster',
               source: 'google-hybrid-hd',
-              paint: {
-                'raster-opacity': 1.0,
-                'raster-resampling': 'linear',
-              },
+              paint: { 'raster-opacity': 1.0, 'raster-resampling': 'linear' },
             },
             building3dId || undefined
           );
@@ -1040,16 +1212,12 @@
               type: 'raster',
               source: 'google-streets-hd',
               layout: { visibility: 'none' },
-              paint: {
-                'raster-opacity': 1.0,
-                'raster-resampling': 'linear',
-              },
+              paint: { 'raster-opacity': 1.0, 'raster-resampling': 'linear' },
             },
             building3dId || undefined
           );
         }
 
-        // 3D Binalar yapılandırması (isteğe bağlı katman)
         if (map.getLayer('building-3d')) {
           map.setLayerZoomRange('building-3d', 13, 22);
           map.setPaintProperty('building-3d', 'fill-extrusion-opacity', [
@@ -1065,6 +1233,63 @@
       }
 
       function addOverlaySourcesAndLayers() {
+        // 1. MMI Hissedilen Şiddet Halkaları
+        if (!map.getSource('mmi-rings')) {
+          map.addSource('mmi-rings', { type: 'geojson', data: buildMmiRingsGeoJson() });
+        }
+        if (!map.getLayer('mmi-rings-fill')) {
+          map.addLayer({
+            id: 'mmi-rings-fill',
+            type: 'fill',
+            source: 'mmi-rings',
+            paint: {
+              'fill-color': ['get', 'color'],
+              'fill-opacity': ['get', 'fillOpacity'],
+            },
+          });
+        }
+        if (!map.getLayer('mmi-rings-line')) {
+          map.addLayer({
+            id: 'mmi-rings-line',
+            type: 'line',
+            source: 'mmi-rings',
+            paint: {
+              'line-color': ['get', 'color'],
+              'line-width': 2.0,
+              'line-opacity': ['get', 'lineOpacity'],
+            },
+          });
+        }
+
+        // 2. Canlı P & S Şok Dalgası Çemberleri
+        if (!map.getSource('ps-waves')) {
+          map.addSource('ps-waves', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+        }
+        if (!map.getLayer('ps-waves-fill')) {
+          map.addLayer({
+            id: 'ps-waves-fill',
+            type: 'fill',
+            source: 'ps-waves',
+            paint: {
+              'fill-color': ['get', 'color'],
+              'fill-opacity': ['get', 'fillOpacity'],
+            },
+          });
+        }
+        if (!map.getLayer('ps-waves-line')) {
+          map.addLayer({
+            id: 'ps-waves-line',
+            type: 'line',
+            source: 'ps-waves',
+            paint: {
+              'line-color': ['get', 'color'],
+              'line-width': ['get', 'lineWidth'],
+              'line-opacity': 0.95,
+            },
+          });
+        }
+
+        // 3. Aktif Fay Hatları
         if (!map.getSource('fault-lines')) {
           map.addSource('fault-lines', { type: 'geojson', data: faultLinesGeoJson });
         }
@@ -1096,6 +1321,39 @@
           });
         }
 
+        // 4. Toplanma Alanı Yürüyüş Rotası (parlayan yeşil çizgi)
+        if (!map.getSource('walking-route')) {
+          map.addSource('walking-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+        }
+        if (!map.getLayer('walking-route-glow')) {
+          map.addLayer({
+            id: 'walking-route-glow',
+            type: 'line',
+            source: 'walking-route',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': '#00f5a0',
+              'line-width': 10,
+              'line-opacity': 0.28,
+              'line-blur': 4,
+            },
+          });
+        }
+        if (!map.getLayer('walking-route-core')) {
+          map.addLayer({
+            id: 'walking-route-core',
+            type: 'line',
+            source: 'walking-route',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': '#00f5a0',
+              'line-width': 4,
+              'line-opacity': 0.96,
+            },
+          });
+        }
+
+        // 5. Mesafe Çizgisi
         if (!map.getSource('distance-line')) {
           map.addSource('distance-line', {
             type: 'geojson',
@@ -1109,9 +1367,9 @@
             source: 'distance-line',
             paint: {
               'line-color': '#38bdf8',
-              'line-width': 2.4,
+              'line-width': 2.2,
               'line-dasharray': [2, 2],
-              'line-opacity': 0.88,
+              'line-opacity': 0.82,
             },
           });
         }
@@ -1120,9 +1378,7 @@
       }
 
       function buildDistanceGeoJson() {
-        if (!focusedEq) {
-          return { type: 'FeatureCollection', features: [] };
-        }
+        if (!focusedEq) return { type: 'FeatureCollection', features: [] };
         return {
           type: 'FeatureCollection',
           features: [
@@ -1138,6 +1394,184 @@
             },
           ],
         };
+      }
+
+      // ==================== CANLI P & S ŞOK DALGASI ANİMASYONU ====================
+      function startWaveSimulation(eq) {
+        if (!eq) return;
+        waveEq = eq;
+        waveActive = true;
+        waveStartMs = performance.now();
+        document.getElementById('btn-play-wave').classList.add('active');
+        waveBannerEl.classList.remove('hidden');
+      }
+
+      function stopWaveSimulation() {
+        waveActive = false;
+        document.getElementById('btn-play-wave').classList.remove('active');
+        waveBannerEl.classList.add('hidden');
+        if (styleReady && map && map.getSource('ps-waves')) {
+          map.getSource('ps-waves').setData({ type: 'FeatureCollection', features: [] });
+        }
+      }
+
+      function updateWaveTick(now) {
+        if (!waveActive || !waveEq || !styleReady || !map.getSource('ps-waves')) return;
+        const elapsedSec = (now - waveStartMs) / 1000.0;
+        const distKm = haversineKm(waveEq.lat, waveEq.lon, userLoc.lat, userLoc.lon);
+        const depth = Math.max(2, Number(waveEq.depth) || 7.0);
+        const hypoKm = Math.sqrt(distKm * distKm + depth * depth);
+        const maxDuration = Math.min(45, Math.max(18, hypoKm / 3.5 + 4));
+
+        // Döngü halinde canlı oynat
+        const simSec = elapsedSec % maxDuration;
+        const pRadiusKm = simSec * 6.0;
+        const sRadiusKm = simSec * 3.5;
+
+        const pRemain = Math.max(0, Math.ceil((hypoKm / 6.0) - simSec));
+        const sRemain = Math.max(0, Math.ceil((hypoKm / 3.5) - simSec));
+        waveBannerEl.textContent =
+          '🌊 P Dalgası (6 km/sn): ' + (pRemain > 0 ? pRemain + ' sn' : 'ULAŞTI') +
+          '  •  Yıkıcı S Dalgası (3.5 km/sn): ' + (sRemain > 0 ? sRemain + ' sn' : 'ULAŞTI') +
+          '  (' + Math.round(distKm) + ' km)';
+
+        map.getSource('ps-waves').setData({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { color: '#38bdf8', fillOpacity: 0.06, lineWidth: 2.6 },
+              geometry: { type: 'Polygon', coordinates: makeGeoCircle(waveEq.lon, waveEq.lat, Math.max(0.5, pRadiusKm), 60) }
+            },
+            {
+              type: 'Feature',
+              properties: { color: '#ff1e56', fillOpacity: 0.14, lineWidth: 3.4 },
+              geometry: { type: 'Polygon', coordinates: makeGeoCircle(waveEq.lon, waveEq.lat, Math.max(0.3, sRadiusKm), 56) }
+            }
+          ]
+        });
+      }
+
+      // ==================== TOPLANMA ALANLARI & YÜRÜYÜŞ ROTASI ====================
+      function mountShelterMarkers() {
+        for (let i = 0; i < shelterMarkers.length; i++) {
+          shelterMarkers[i].remove();
+        }
+        shelterMarkers.length = 0;
+        if (!showShelters || !map) return;
+
+        for (let i = 0; i < shelters.length; i++) {
+          const s = shelters[i];
+          const isHosp = s.type === 'hospital';
+          const el = document.createElement('div');
+          el.className = 'shelter-marker';
+          el.innerHTML =
+            '<div class="shelter-badge' + (isHosp ? ' hospital' : '') + '">' + escapeHtml(s.name) + '</div>' +
+            '<div class="shelter-dot' + (isHosp ? ' hospital' : '') + '">' + (isHosp ? '🏥' : '🌳') + '</div>';
+
+          el.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            drawWalkingRouteTo(s);
+          });
+
+          const m = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+            .setLngLat([s.lon, s.lat])
+            .addTo(map);
+          shelterMarkers.push(m);
+        }
+      }
+
+      function fetchLiveSheltersAroundUser() {
+        const dLat = 0.04;
+        const dLon = 0.05;
+        const vb = (userLoc.lon - dLon).toFixed(4) + ',' + (userLoc.lat + dLat).toFixed(4) + ',' +
+          (userLoc.lon + dLon).toFixed(4) + ',' + (userLoc.lat - dLat).toFixed(4);
+        const urls = [
+          { type: 'park', url: 'https://nominatim.openstreetmap.org/search?format=json&countrycodes=tr&accept-language=tr&limit=6&bounded=1&viewbox=' + vb + '&q=park' },
+          { type: 'hospital', url: 'https://nominatim.openstreetmap.org/search?format=json&countrycodes=tr&accept-language=tr&limit=6&bounded=1&viewbox=' + vb + '&q=hastane' },
+        ];
+        Promise.all(urls.map(function (u) {
+          return fetch(u.url, { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : []; })
+            .then(function (arr) {
+              if (!Array.isArray(arr)) return [];
+              return arr.map(function (row) {
+                const lat = parseFloat(row.lat);
+                const lon = parseFloat(row.lon);
+                const name = String(row.name || String(row.display_name || '').split(',')[0] || (u.type === 'hospital' ? 'Hastane' : 'Park')).trim();
+                return { name: name, type: u.type, lat: lat, lon: lon };
+              }).filter(function (x) { return Number.isFinite(x.lat) && Number.isFinite(x.lon); });
+            })
+            .catch(function () { return []; });
+        })).then(function (groups) {
+          const merged = groups[0].concat(groups[1]);
+          if (merged.length > 0) {
+            shelters = merged;
+            mountShelterMarkers();
+            showToast('🏥 ' + merged.length + ' yakın toplanma alanı ve hastane yüklendi');
+          }
+        });
+      }
+
+      function drawWalkingRouteTo(target) {
+        if (!target || !map || !styleReady) return;
+        const fallbackLine = {
+          type: 'FeatureCollection',
+          features: [{
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: [[userLoc.lon, userLoc.lat], [target.lon, target.lat]]
+            }
+          }]
+        };
+
+        const osrmUrl = 'https://router.project-osrm.org/route/v1/foot/' +
+          userLoc.lon + ',' + userLoc.lat + ';' + target.lon + ',' + target.lat +
+          '?overview=full&geometries=geojson';
+
+        fetch(osrmUrl)
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) {
+            if (data && data.routes && data.routes.length > 0 && data.routes[0].geometry) {
+              const route = data.routes[0];
+              map.getSource('walking-route').setData({
+                type: 'FeatureCollection',
+                features: [{ type: 'Feature', geometry: route.geometry }]
+              });
+              const meters = Math.round(route.distance || 0);
+              const mins = Math.max(1, Math.round((route.duration || 0) / 60));
+              showToast('🚶 ' + target.name + ' • ' + meters + ' m (~' + mins + ' dk yürüyüş)');
+            } else {
+              map.getSource('walking-route').setData(fallbackLine);
+              const meters = Math.round(haversineKm(userLoc.lat, userLoc.lon, target.lat, target.lon) * 1000);
+              showToast('📍 ' + target.name + ' • ~' + meters + ' m (Kuş uçuşu rota)');
+            }
+          })
+          .catch(function () {
+            map.getSource('walking-route').setData(fallbackLine);
+            const meters = Math.round(haversineKm(userLoc.lat, userLoc.lon, target.lat, target.lon) * 1000);
+            showToast('📍 ' + target.name + ' • ~' + meters + ' m (Çevrimdışı rota)');
+          });
+
+        map.flyTo({
+          center: [(userLoc.lon + target.lon) / 2, (userLoc.lat + target.lat) / 2],
+          zoom: 16.0,
+          pitch: is3DTilt ? 45 : 0,
+          speed: 1.4,
+        });
+      }
+
+      function mountFamilyMarkers() {
+        for (let i = 0; i < familyCities.length; i++) {
+          const fc = familyCities[i];
+          const el = document.createElement('div');
+          el.className = 'family-marker';
+          el.innerHTML = '<div class="family-badge">💛 Aile • ' + escapeHtml(fc.name) + '</div><div class="family-dot"></div>';
+          new maplibregl.Marker({ element: el, anchor: 'bottom' })
+            .setLngLat([fc.lon, fc.lat])
+            .addTo(map);
+        }
       }
 
       function update3DBuildingsVisibility() {
@@ -1169,11 +1603,7 @@
         document.getElementById('btn-mode-sat').classList.toggle('active', mode === 'satellite');
         document.getElementById('btn-mode-street').classList.toggle('active', mode === 'street');
         document.getElementById('btn-mode-dark').classList.toggle('active', mode === 'dark');
-
-        // Karanlık 3D modda neon 3D binaları otomatik aç, Uydu/Sokak HD'de kristal netlik için isteğe bağlı bırak
-        if (mode === 'dark') {
-          show3DBuildings = true;
-        }
+        if (mode === 'dark') show3DBuildings = true;
 
         const showHybrid = mode === 'satellite' || mode === 'dark';
         const showStreet = mode === 'street';
@@ -1190,21 +1620,15 @@
             map.setPaintProperty('google-hybrid-layer', 'raster-contrast', 0.06);
           }
         }
-
         if (map.getLayer('google-streets-layer')) {
           map.setLayoutProperty('google-streets-layer', 'visibility', showStreet ? 'visible' : 'none');
         }
 
-        // OpenFreeMap alt zemin/yol/çift etiketlerini gizle (Google HD zaten keskin Türkçe sokak/bina etiketli!)
         for (let i = 0; i < styleBaseLayerIds.length; i++) {
-          if (map.getLayer(styleBaseLayerIds[i])) {
-            map.setLayoutProperty(styleBaseLayerIds[i], 'visibility', 'none');
-          }
+          if (map.getLayer(styleBaseLayerIds[i])) map.setLayoutProperty(styleBaseLayerIds[i], 'visibility', 'none');
         }
         for (let i = 0; i < styleRoadLayerIds.length; i++) {
-          if (map.getLayer(styleRoadLayerIds[i])) {
-            map.setLayoutProperty(styleRoadLayerIds[i], 'visibility', 'none');
-          }
+          if (map.getLayer(styleRoadLayerIds[i])) map.setLayoutProperty(styleRoadLayerIds[i], 'visibility', 'none');
         }
         const showVectorLabels = mode === 'dark' ? 'visible' : 'none';
         for (let i = 0; i < styleLabelLayerIds.length; i++) {
@@ -1284,7 +1708,7 @@
 
           el.addEventListener('click', function (ev) {
             ev.stopPropagation();
-            focusEarthquake(eq, 16.5);
+            focusEarthquake(eq, 11.8);
             setDockOpen(true);
           });
 
@@ -1312,12 +1736,18 @@
         if (styleReady && map.getSource('distance-line')) {
           map.getSource('distance-line').setData(buildDistanceGeoJson());
         }
+        if (styleReady && map.getSource('mmi-rings')) {
+          map.getSource('mmi-rings').setData(buildMmiRingsGeoJson());
+        }
+        if (waveActive) {
+          startWaveSimulation(eq);
+        }
 
         map.flyTo({
           center: [eq.lon, eq.lat],
-          zoom: zoomLevel || 16.5,
-          pitch: is3DTilt ? 54 : 0,
-          bearing: -12,
+          zoom: zoomLevel || 12.2,
+          pitch: is3DTilt ? 52 : 0,
+          bearing: -10,
           speed: 1.4,
           essential: true,
         });
@@ -1334,8 +1764,8 @@
 
         map.flyTo({
           center: [userLoc.lon, userLoc.lat],
-          zoom: userLoc.isGps ? 17.5 : 13.5,
-          pitch: is3DTilt ? 50 : 0,
+          zoom: userLoc.isGps ? 17.4 : 13.8,
+          pitch: is3DTilt ? 48 : 0,
           bearing: 0,
           speed: 1.5,
           essential: true,
@@ -1349,19 +1779,16 @@
       function flyToSearchResult(item) {
         isOrbiting = false;
         document.getElementById('btn-orbit').classList.remove('active');
-
         if (item.eq) {
-          focusEarthquake(item.eq, 16.8);
+          focusEarthquake(item.eq, 16.5);
           setSearchOpen(false);
           setDockOpen(false);
           return;
         }
-
         if (searchMarker) {
           searchMarker.remove();
           searchMarker = null;
         }
-
         const pinEl = document.createElement('div');
         pinEl.className = 'search-marker';
         pinEl.innerHTML =
@@ -1386,7 +1813,6 @@
         showToast('🔍 ' + item.title);
       }
 
-      // ==================== CANLI YER / SOKAK / İLÇE / DEPREM ARAMA ====================
       function runSearch(rawQuery, fetchRemote) {
         const q = String(rawQuery || '').trim();
         searchResultsEl.innerHTML = '';
@@ -1399,7 +1825,6 @@
         const nq = normTr(q);
         const localItems = [];
 
-        // 1. Canlı depremlerde ara
         for (let i = 0; i < earthquakes.length && localItems.length < 3; i++) {
           const eq = earthquakes[i];
           if (normTr(eq.title).indexOf(nq) !== -1) {
@@ -1414,7 +1839,6 @@
           }
         }
 
-        // 2. Hızlı yerel şehir listesinde ara
         for (let i = 0; i < TR_PLACES.length && localItems.length < 5; i++) {
           const p = TR_PLACES[i];
           if (normTr(p.name).indexOf(nq) !== -1) {
@@ -1430,16 +1854,12 @@
         }
 
         renderSearchItems(localItems, fetchRemote);
-
         if (!fetchRemote) return;
 
-        // 3. Canlı OpenStreetMap Nominatim Türkiye (mahalle, cadde, sokak, bina!)
         const url = 'https://nominatim.openstreetmap.org/search?format=json&countrycodes=tr&accept-language=tr&limit=6&q=' +
           encodeURIComponent(q);
 
-        fetch(url, {
-          headers: { 'Accept': 'application/json' },
-        })
+        fetch(url, { headers: { 'Accept': 'application/json' } })
           .then(function (res) { return res.ok ? res.json() : []; })
           .then(function (data) {
             if (searchInputEl.value.trim() !== q) return;
@@ -1468,9 +1888,7 @@
             renderSearchItems(merged, false);
           })
           .catch(function () {
-            if (searchInputEl.value.trim() === q) {
-              renderSearchItems(localItems, false);
-            }
+            if (searchInputEl.value.trim() === q) renderSearchItems(localItems, false);
           });
       }
 
@@ -1492,9 +1910,7 @@
               '<div class="search-item-sub">' + escapeHtml(item.sub) + '</div>' +
             '</div>' +
             '<span class="search-badge">' + escapeHtml(item.badge) + '</span>';
-          row.addEventListener('click', function () {
-            flyToSearchResult(item);
-          });
+          row.addEventListener('click', function () { flyToSearchResult(item); });
           searchResultsEl.appendChild(row);
         }
         if (isLoadingRemote) {
@@ -1536,20 +1952,22 @@
               '<div class="eq-chip-name">' + escapeHtml(eq.title) + '</div>' +
               '<div class="eq-chip-sub">' + escapeHtml(eq.time) + ' • ' + Number(eq.depth).toFixed(1) + ' km</div>' +
             '</div>';
-          chip.addEventListener('click', function () {
-            focusEarthquake(eq, 16.5);
-          });
+          chip.addEventListener('click', function () { focusEarthquake(eq, 11.8); });
           eqStripEl.appendChild(chip);
         }
       }
 
-      function orbitTick() {
+      // Ana animasyon döngüsü (Canlı Tur + P/S Şok Dalgası)
+      function frameLoop(now) {
         if (isOrbiting && map) {
           map.rotateTo((map.getBearing() + 0.24) % 360, { duration: 0 });
         }
-        requestAnimationFrame(orbitTick);
+        if (waveActive) {
+          updateWaveTick(now);
+        }
+        requestAnimationFrame(frameLoop);
       }
-      requestAnimationFrame(orbitTick);
+      requestAnimationFrame(frameLoop);
 
       function escapeHtml(str) {
         return String(str || '')
@@ -1560,18 +1978,20 @@
       }
 
       // ==================== ALT BUTON OLAYLARI ====================
-      handleEl.addEventListener('click', function () {
-        setDockOpen(true);
+      handleEl.addEventListener('click', function () { setDockOpen(true); });
+      document.getElementById('btn-quick-search').addEventListener('click', function () { setSearchOpen(true); });
+      document.getElementById('btn-quick-gps').addEventListener('click', function () { focusMyLocation(); });
+      document.getElementById('btn-quick-shelters').addEventListener('click', function () {
+        showShelters = true;
+        document.getElementById('btn-shelters').classList.add('active');
+        if (shelters.length === 0) {
+          fetchLiveSheltersAroundUser();
+        } else {
+          mountShelterMarkers();
+          drawWalkingRouteTo(shelters[0]);
+        }
       });
-      document.getElementById('btn-quick-search').addEventListener('click', function () {
-        setSearchOpen(true);
-      });
-      document.getElementById('btn-quick-gps').addEventListener('click', function () {
-        focusMyLocation();
-      });
-      document.getElementById('btn-hide-dock').addEventListener('click', function () {
-        setDockOpen(false);
-      });
+      document.getElementById('btn-hide-dock').addEventListener('click', function () { setDockOpen(false); });
       document.getElementById('btn-back').addEventListener('click', function () {
         if (window.AndroidMapBridge && typeof window.AndroidMapBridge.closeMap === 'function') {
           window.AndroidMapBridge.closeMap();
@@ -1579,22 +1999,14 @@
           window.history.back();
         }
       });
-      document.getElementById('btn-search-toggle').addEventListener('click', function () {
-        setSearchOpen(!searchOpen);
-      });
-      document.getElementById('btn-search-close').addEventListener('click', function () {
-        setSearchOpen(false);
-      });
-      document.getElementById('btn-search-go').addEventListener('click', function () {
-        runSearch(searchInputEl.value, true);
-      });
+      document.getElementById('btn-search-toggle').addEventListener('click', function () { setSearchOpen(!searchOpen); });
+      document.getElementById('btn-search-close').addEventListener('click', function () { setSearchOpen(false); });
+      document.getElementById('btn-search-go').addEventListener('click', function () { runSearch(searchInputEl.value, true); });
       searchInputEl.addEventListener('input', function () {
         if (searchTimer) clearTimeout(searchTimer);
         const val = searchInputEl.value;
         runSearch(val, false);
-        searchTimer = setTimeout(function () {
-          runSearch(val, true);
-        }, 380);
+        searchTimer = setTimeout(function () { runSearch(val, true); }, 380);
       });
       searchInputEl.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter') {
@@ -1603,9 +2015,44 @@
         }
       });
 
-      document.getElementById('btn-my-location').addEventListener('click', function () {
-        focusMyLocation();
+      document.getElementById('btn-my-location').addEventListener('click', function () { focusMyLocation(); });
+      document.getElementById('btn-shelters').addEventListener('click', function () {
+        showShelters = !showShelters;
+        this.classList.toggle('active', showShelters);
+        if (showShelters) {
+          if (shelters.length === 0) {
+            fetchLiveSheltersAroundUser();
+          } else {
+            mountShelterMarkers();
+            showToast('🏥 Rota çizmek için haritadaki park/hastane pinine dokunun');
+          }
+        } else {
+          mountShelterMarkers();
+          if (styleReady && map.getSource('walking-route')) {
+            map.getSource('walking-route').setData({ type: 'FeatureCollection', features: [] });
+          }
+        }
       });
+      document.getElementById('btn-mmi').addEventListener('click', function () {
+        showMmiRings = !showMmiRings;
+        this.classList.toggle('active', showMmiRings);
+        if (styleReady && map.getSource('mmi-rings')) {
+          map.getSource('mmi-rings').setData(buildMmiRingsGeoJson());
+        }
+      });
+      document.getElementById('btn-play-wave').addEventListener('click', function () {
+        if (waveActive) {
+          stopWaveSimulation();
+        } else if (focusedEq) {
+          startWaveSimulation(focusedEq);
+          map.flyTo({ center: [focusedEq.lon, focusedEq.lat], zoom: 9.2, pitch: is3DTilt ? 45 : 0, speed: 1.3 });
+          setDockOpen(false);
+        }
+      });
+      waveBannerEl.addEventListener('click', function () {
+        stopWaveSimulation();
+      });
+
       document.getElementById('btn-mode-sat').addEventListener('click', function () {
         show3DBuildings = false;
         applyMapMode('satellite');
@@ -1614,9 +2061,7 @@
         show3DBuildings = false;
         applyMapMode('street');
       });
-      document.getElementById('btn-mode-dark').addEventListener('click', function () {
-        applyMapMode('dark');
-      });
+      document.getElementById('btn-mode-dark').addEventListener('click', function () { applyMapMode('dark'); });
       document.getElementById('btn-buildings-3d').addEventListener('click', function () {
         show3DBuildings = !show3DBuildings;
         update3DBuildingsVisibility();
@@ -1645,7 +2090,7 @@
         updateFaultVisibility();
       });
       document.getElementById('btn-latest').addEventListener('click', function () {
-        if (earthquakes.length > 0) focusEarthquake(earthquakes[0], 16.5);
+        if (earthquakes.length > 0) focusEarthquake(earthquakes[0], 11.8);
       });
       document.getElementById('btn-fly-buildings').addEventListener('click', function () {
         if (focusedEq) {
@@ -1658,12 +2103,8 @@
         document.getElementById('btn-orbit').classList.remove('active');
         map.flyTo({ center: [35.25, 39.05], zoom: 5.9, pitch: is3DTilt ? 42 : 0, bearing: 0, speed: 1.4 });
       });
-      document.getElementById('btn-zoom-in').addEventListener('click', function () {
-        map.zoomIn({ duration: 320 });
-      });
-      document.getElementById('btn-zoom-out').addEventListener('click', function () {
-        map.zoomOut({ duration: 320 });
-      });
+      document.getElementById('btn-zoom-in').addEventListener('click', function () { map.zoomIn({ duration: 320 }); });
+      document.getElementById('btn-zoom-out').addEventListener('click', function () { map.zoomOut({ duration: 320 }); });
     })();
   </script>
 </body>
