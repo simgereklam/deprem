@@ -8,12 +8,14 @@ class SeismicBlackboxCard extends StatelessWidget {
   final List<BlackboxEvent> events;
   final VoidCallback onRefresh;
   final VoidCallback onClear;
+  final VoidCallback? onShareReport;
 
   const SeismicBlackboxCard({
     super.key,
     required this.events,
     required this.onRefresh,
     required this.onClear,
+    this.onShareReport,
   });
 
   String _formatTrTime(DateTime utc) {
@@ -55,6 +57,12 @@ class SeismicBlackboxCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onShareReport != null)
+                  IconButton(
+                    tooltip: 'Sismik Raporu Paylaş',
+                    onPressed: onShareReport,
+                    icon: const Icon(Icons.share_rounded, size: 19, color: RadarColors.liveGreen),
+                  ),
                 IconButton(
                   tooltip: 'Kayıtları Yenile',
                   onPressed: onRefresh,

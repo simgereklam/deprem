@@ -7,6 +7,10 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
@@ -21,14 +25,16 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.sqrt
 
 /**
- * Yatay tam ekran 60 FPS GPU donanım hızlandırmalı 3D Ultra-HD Harita (MapLibre GL).
- * - Google HD Uydu/Hibrit (zoom 20, binalar & sokaklar kristal netlikte), 3D binalar ve 3D dağlar.
- * - Yerel Android GPS konumu ve canlı yer/sokak arama desteği.
+ * Yatay tam ekran 60 FPS GPU donanım hızlandırmalı 3D Living Earth Haritası (MapLibre GL).
+ * - Gerçek 3D Arazi Kabartması (DEM), Google HD Uydu/Hibrit (zoom 20), 3D binalar, canlı ısı haritası & sütunlar.
+ * - Canlı donanım Pusula (TYPE_ROTATION_VECTOR) ve Canlı İvmeölçer Sismograf verisini haritaya anlık aktarır.
  * - Üst ekranda hiçbir buton yoktur; tüm kontroller alttadır ve dokununca açılır.
  */
-class Map3DActivity : Activity() {
+class Map3DActivity : Activity(), SensorEventListener {
 
     companion object {
         const val EXTRA_PAYLOAD_JSON = "payload_json"
@@ -37,6 +43,18 @@ class Map3DActivity : Activity() {
 
     private var webView: WebView? = null
     private var initialPayloadJson: String = "{}"
+    private var sensorManager: SensorManager? = null
+    private val rotMatrix = FloatArray(9)
+    private val orientation = FloatArray(3)
+    private val grav = floatArrayOf(0f, 0f, 9.81f)
+
+    @Volatile
+    private var latestHeadingDeg: Double = 0.0
+
+    @Volatile
+    private var latestGForce: Double = 0.0
+
+    private var lastTelemetryPushMs: Long = 0L
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +71,7 @@ class Map3DActivity : Activity() {
         }
 
         initialPayloadJson = intent?.getStringExtra(EXTRA_PAYLOAD_JSON) ?: "{}"
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
 
         val wv = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#060B14"))
@@ -83,6 +102,86 @@ class Map3DActivity : Activity() {
         enableImmersiveFullscreen()
         wv.loadUrl(MAP_ASSET_URL)
     }
+
+    override fun onResume() {
+        super.onResume()
+        registerLiveSensors()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        unregisterLiveSensors()
+    }
+
+    private fun registerLiveSensors() {
+        val sm = sensorManager ?: return
+        try {
+            sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
+                sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+            }
+            val accel = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+                ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            accel?.let {
+                sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterLiveSensors() {
+        try {
+            sensorManager?.unregisterListener(this)
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        val e = event ?: return
+        when (e.sensor.type) {
+            Sensor.TYPE_ROTATION_VECTOR -> {
+                try {
+                    SensorManager.getRotationMatrixFromVector(rotMatrix, e.values)
+                    SensorManager.getOrientation(rotMatrix, orientation)
+                    var az = Math.toDegrees(orientation[0].toDouble())
+                    if (az < 0) az += 360.0
+                    latestHeadingDeg = az
+                } catch (_: Exception) {
+                }
+            }
+            Sensor.TYPE_LINEAR_ACCELERATION -> {
+                val ax = e.values[0].toDouble()
+                val ay = e.values[1].toDouble()
+                val az = e.values[2].toDouble()
+                latestGForce = sqrt(ax * ax + ay * ay + az * az) / 9.81
+            }
+            Sensor.TYPE_ACCELEROMETER -> {
+                val alpha = 0.8f
+                grav[0] = alpha * grav[0] + (1 - alpha) * e.values[0]
+                grav[1] = alpha * grav[1] + (1 - alpha) * e.values[1]
+                grav[2] = alpha * grav[2] + (1 - alpha) * e.values[2]
+                val ax = (e.values[0] - grav[0]).toDouble()
+                val ay = (e.values[1] - grav[1]).toDouble()
+                val az = (e.values[2] - grav[2]).toDouble()
+                latestGForce = sqrt(ax * ax + ay * ay + az * az) / 9.81
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        if (now - lastTelemetryPushMs >= 130L) {
+            lastTelemetryPushMs = now
+            val js = String.format(
+                Locale.US,
+                "window.onNativeTelemetry && window.onNativeTelemetry(%.1f, %.4f);",
+                latestHeadingDeg,
+                latestGForce
+            )
+            webView?.post {
+                webView?.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     @SuppressLint("MissingPermission")
     private fun getFreshGpsJson(): String {
@@ -120,6 +219,9 @@ class Map3DActivity : Activity() {
         fun getLiveGpsLocation(): String = getFreshGpsJson()
 
         @JavascriptInterface
+        fun getCompassHeading(): Double = latestHeadingDeg
+
+        @JavascriptInterface
         fun closeMap() {
             runOnUiThread { finish() }
         }
@@ -152,6 +254,7 @@ class Map3DActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unregisterLiveSensors()
         webView?.apply {
             loadUrl("about:blank")
             destroy()

@@ -59,7 +59,94 @@ class EmergencyMedicalProfile {
   }
 }
 
-/// Kullanıcı tercihleri, 7/24 arka plan izleme, canlı GPS, STA/LTA, tıbbi kimlik ve deprem çantası.
+/// Kişisel Bina & Zemin Risk Profili (zemin büyütmeli yerel şiddet tahmini).
+class BuildingSoilProfile {
+  /// 'pre1999', '1999_2018', 'post2018'
+  final String constructionEra;
+
+  /// 'rock' (Kaya), 'stiff' (Sert Zemin), 'alluvium' (Alüvyon / Dolgu)
+  final String soilType;
+
+  final int floorCount;
+
+  const BuildingSoilProfile({
+    this.constructionEra = '1999_2018',
+    this.soilType = 'stiff',
+    this.floorCount = 5,
+  });
+
+  /// Zemin tipine göre tahmini yerel MMI büyütme katsayısı.
+  double get soilAmplificationMmi {
+    switch (soilType) {
+      case 'alluvium':
+        return 1.0;
+      case 'rock':
+        return -0.3;
+      case 'stiff':
+      default:
+        return 0.3;
+    }
+  }
+
+  /// Yapı yaşı + zemin + kat sayısına göre sade risk puanı (1..100).
+  int get structuralRiskScore {
+    var score = 25;
+    if (constructionEra == 'pre1999') {
+      score += 40;
+    } else if (constructionEra == '1999_2018') {
+      score += 18;
+    } else {
+      score += 5;
+    }
+    if (soilType == 'alluvium') {
+      score += 25;
+    } else if (soilType == 'stiff') {
+      score += 10;
+    }
+    if (floorCount >= 8) score += 8;
+    return score.clamp(10, 98);
+  }
+
+  String get eraLabel {
+    switch (constructionEra) {
+      case 'pre1999':
+        return '1999 Öncesi';
+      case 'post2018':
+        return '2018 TBDY Sonrası';
+      case '1999_2018':
+      default:
+        return '1999 – 2018 Arası';
+    }
+  }
+
+  String get soilLabel {
+    switch (soilType) {
+      case 'rock':
+        return 'Kaya Zemin (Düşük Büyütme)';
+      case 'alluvium':
+        return 'Alüvyon / Dolgu (+1.0 MMI Büyütme)';
+      case 'stiff':
+      default:
+        return 'Sert Zemin (+0.3 MMI)';
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'constructionEra': constructionEra,
+        'soilType': soilType,
+        'floorCount': floorCount,
+      };
+
+  factory BuildingSoilProfile.fromJson(Map<String, dynamic> json) {
+    return BuildingSoilProfile(
+      constructionEra: (json['constructionEra'] ?? '1999_2018').toString(),
+      soilType: (json['soilType'] ?? 'stiff').toString(),
+      floorCount: (json['floorCount'] as num?)?.toInt() ?? 5,
+    );
+  }
+}
+
+/// Kullanıcı tercihleri, 7/24 arka plan izleme, canlı GPS, STA/LTA, bina profili, kaçış feneri, tıbbi kimlik ve çanta.
 class AppSettings {
   final EarthquakeProvider provider;
   final double minDisplayMagnitude;
@@ -83,6 +170,9 @@ class AppSettings {
   final int nightStartHour;
   final int nightEndHour;
   final double nightAlarmThreshold;
+  final bool autoEscapeFlashlight;
+  final bool lockscreenMedicalCardEnabled;
+  final BuildingSoilProfile buildingProfile;
   final List<String> familyCityNames;
   final List<EmergencyContact> emergencyContacts;
   final EmergencyMedicalProfile medicalProfile;
@@ -111,6 +201,9 @@ class AppSettings {
     this.nightStartHour = 23,
     this.nightEndHour = 7,
     this.nightAlarmThreshold = 3.8,
+    this.autoEscapeFlashlight = true,
+    this.lockscreenMedicalCardEnabled = false,
+    this.buildingProfile = const BuildingSoilProfile(),
     this.familyCityNames = const [],
     this.emergencyContacts = const [],
     this.medicalProfile = const EmergencyMedicalProfile(),
@@ -167,6 +260,9 @@ class AppSettings {
     int? nightStartHour,
     int? nightEndHour,
     double? nightAlarmThreshold,
+    bool? autoEscapeFlashlight,
+    bool? lockscreenMedicalCardEnabled,
+    BuildingSoilProfile? buildingProfile,
     List<String>? familyCityNames,
     List<EmergencyContact>? emergencyContacts,
     EmergencyMedicalProfile? medicalProfile,
@@ -195,6 +291,10 @@ class AppSettings {
       nightStartHour: nightStartHour ?? this.nightStartHour,
       nightEndHour: nightEndHour ?? this.nightEndHour,
       nightAlarmThreshold: nightAlarmThreshold ?? this.nightAlarmThreshold,
+      autoEscapeFlashlight: autoEscapeFlashlight ?? this.autoEscapeFlashlight,
+      lockscreenMedicalCardEnabled:
+          lockscreenMedicalCardEnabled ?? this.lockscreenMedicalCardEnabled,
+      buildingProfile: buildingProfile ?? this.buildingProfile,
       familyCityNames: familyCityNames ?? this.familyCityNames,
       emergencyContacts: emergencyContacts ?? this.emergencyContacts,
       medicalProfile: medicalProfile ?? this.medicalProfile,

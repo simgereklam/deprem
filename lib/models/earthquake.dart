@@ -247,6 +247,44 @@ class Earthquake {
     );
   }
 
+  /// Doğrudan Resmi AFAD API (servisnet.afad.gov.tr) kaydını mahalle/köy detayıyla ayrıştırır.
+  static Earthquake? tryFromAfadDirect(Map<String, dynamic> item) {
+    final rawMag = double.tryParse(item['magnitude']?.toString() ?? '');
+    final lat = double.tryParse(item['latitude']?.toString() ?? '');
+    final lon = double.tryParse(item['longitude']?.toString() ?? '');
+    if (rawMag == null || lat == null || lon == null) return null;
+
+    final depth = double.tryParse(item['depth']?.toString() ?? '') ?? 7.0;
+    final rawId = (item['eventID'] ?? '').toString().trim();
+    final rawDate = (item['date'] ?? '').toString().trim();
+    final parsedDate = DateTime.tryParse(rawDate.endsWith('Z') ? rawDate : '${rawDate}Z')?.toUtc() ??
+        DateTime.now().toUtc();
+
+    final loc = (item['location'] ?? 'Türkiye').toString().trim();
+    final neighborhood = (item['neighborhood'] ?? '').toString().trim();
+    final province = (item['province'] ?? '').toString().trim();
+    final title = (neighborhood.isNotEmpty && !loc.toLowerCase().contains(neighborhood.toLowerCase()))
+        ? '$neighborhood - $loc'
+        : loc;
+
+    final id = rawId.isNotEmpty
+        ? 'afad_$rawId'
+        : 'afad_${parsedDate.millisecondsSinceEpoch}_${lat.toStringAsFixed(2)}';
+
+    return Earthquake(
+      id: id,
+      title: title,
+      magnitude: rawMag,
+      depthKm: depth.abs(),
+      latitude: lat,
+      longitude: lon,
+      dateTime: parsedDate,
+      provider: 'afad',
+      epiCenterCity: province.isNotEmpty ? province : null,
+      confirmedSources: const ['AFAD'],
+    );
+  }
+
   static String _translateEmscRegion(String raw) {
     final upper = raw.toUpperCase();
     const map = {
@@ -383,14 +421,14 @@ class Earthquake {
     return hypo / 3.5;
   }
 
-  double estimatedMmiAt(double surfaceDistanceKm) {
+  double estimatedMmiAt(double surfaceDistanceKm, {double soilBoostMmi = 0.0}) {
     final hypo = math.sqrt(surfaceDistanceKm * surfaceDistanceKm + depthKm * depthKm + 25.0);
-    final raw = 1.5 * magnitude - 3.2 * (math.log(hypo) / math.ln10) + 3.1;
+    final raw = 1.5 * magnitude - 3.2 * (math.log(hypo) / math.ln10) + 3.1 + soilBoostMmi;
     return raw.clamp(1.0, 10.0);
   }
 
-  String estimatedFeltLabelAt(double surfaceDistanceKm) {
-    final mmi = estimatedMmiAt(surfaceDistanceKm);
+  String estimatedFeltLabelAt(double surfaceDistanceKm, {double soilBoostMmi = 0.0}) {
+    final mmi = estimatedMmiAt(surfaceDistanceKm, soilBoostMmi: soilBoostMmi);
     if (mmi >= 6.5) return 'Çok Şiddetli (MMI VII+)';
     if (mmi >= 5.5) return 'Şiddetli (MMI VI)';
     if (mmi >= 4.5) return 'Orta-Güçlü (MMI V)';

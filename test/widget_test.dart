@@ -51,6 +51,7 @@ class _FakeNativeMonitorService extends NativeMonitorService {
         hasBluetoothPermission: true,
         bluetoothEnabled: true,
         sosFlashlightActive: false,
+        steadyFlashlightActive: false,
         batteryLevel: 85,
       );
 
@@ -64,7 +65,15 @@ class _FakeNativeMonitorService extends NativeMonitorService {
   Future<bool> requestBluetoothPermissions() async => true;
 
   @override
-  Future<bool> startBleSosBroadcast({required String bloodType, required String label}) async => true;
+  Future<bool> startBleSosBroadcast({
+    required String bloodType,
+    required String label,
+    String statusCode = 'SOS',
+  }) async =>
+      true;
+
+  @override
+  Future<void> broadcastBleLocalShake() async {}
 
   @override
   Future<void> stopBleSosBroadcast() async {}
@@ -111,6 +120,19 @@ class _FakeNativeMonitorService extends NativeMonitorService {
   Future<bool> setSosFlashlight(bool enabled) async => true;
 
   @override
+  Future<bool> setSteadyFlashlight(bool enabled) async => true;
+
+  @override
+  Future<bool> updateLockscreenMedicalCard({
+    required String title,
+    required String body,
+  }) async =>
+      true;
+
+  @override
+  Future<void> clearLockscreenMedicalCard() async {}
+
+  @override
   Future<int> getBatteryLevel() async => 85;
 
   @override
@@ -120,10 +142,16 @@ class _FakeNativeMonitorService extends NativeMonitorService {
   Future<bool> openWhatsApp(String phone, String message) async => true;
 
   @override
+  Future<bool> shareText(String message) async => true;
+
+  @override
   Stream<SeismographSample> seismographStream() => const Stream<SeismographSample>.empty();
 
   @override
   Stream<double> compassStream() => const Stream<double>.empty();
+
+  @override
+  Stream<String> panicStream() => const Stream<String>.empty();
 
   @override
   Future<void> playGeigerBeep() async {}
@@ -137,10 +165,31 @@ class _FakeNativeMonitorService extends NativeMonitorService {
 
 void main() {
   testWidgets(
-      'Anadolu Deprem Radarı v6.0 Ultimate 4 kaynak, Öncü Anomali, Kara Kutu, Gece Profili ve Türkçe verileri doğru gösterir',
+      'Anadolu Deprem Radarı v7.0 Living Earth Ultimate AFAD Resmi, Telemetri, Tatbikat, Kaçış Feneri ve Türkçe verileri doğru gösterir',
       (WidgetTester tester) async {
     final mockClient = MockClient((request) async {
       final url = request.url.toString();
+      if (url.contains('servisnet.afad.gov.tr')) {
+        final afadDirectBody = json.encode([
+          {
+            'eventID': '738524',
+            'location': 'Muradiye (Van)',
+            'neighborhood': 'Alkasnak',
+            'province': 'Van',
+            'latitude': '38.976',
+            'longitude': '43.689',
+            'depth': '12.7',
+            'magnitude': '3.9',
+            'date': '2026-12-22T07:06:14',
+          },
+        ]);
+        return http.Response.bytes(
+          utf8.encode(afadDirectBody),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+
       if (url.contains('usgs.gov')) {
         final usgsBody = json.encode({
           'type': 'FeatureCollection',
@@ -202,7 +251,7 @@ void main() {
             'geojson': {
               'coordinates': [28.18, 39.24],
             },
-            'date_time': '2026-12-21 14:01:26',
+            'date_time': '2026-12-22 10:01:26',
           },
         ],
       });
@@ -230,28 +279,28 @@ void main() {
 
     expect(find.text('ANADOLU RADAR'), findsOneWidget);
     expect(find.text('Sındırgı (Balıkesir)'), findsOneWidget);
-    expect(find.text('BATI ANADOLU (EMSC)'), findsOneWidget);
+    expect(find.text('Alkasnak - Muradiye (Van)'), findsOneWidget);
     expect(find.text('3D Canlı Yatay'), findsOneWidget);
     expect(find.text('Konumum'), findsWidgets);
 
-    // Acil & SOS sekmesinde v6.0 İyi misin?, Sesli Koç, BLE Enkaz Radarı ve Güvendeyim görünür
+    // Acil & SOS sekmesinde v7.0 Tatbikat, Kaçış Feneri, İyi misin? ve BLE Mini Mesh görünür
     await tester.tap(find.text('Acil & SOS'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('GÜVENDEYİM (SMS)'), findsOneWidget);
     expect(find.text('30 sn İyi misin?'), findsOneWidget);
-    expect(find.text('Sesli Güvenlik Koçu'), findsOneWidget);
-    expect(find.text('SOS FLAŞ'), findsOneWidget);
-    await tester.drag(find.text('SOS FLAŞ'), const Offset(0, -300));
+    expect(find.text('60 sn Gerçekçi Aile Deprem Tatbikatı (Sesli Prova)'), findsOneWidget);
+    await tester.drag(find.text('30 sn İyi misin?'), const Offset(0, -320));
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('KAÇIŞ FENERİ'), findsOneWidget);
     expect(find.text('SOS YAYINI AÇ'), findsOneWidget);
 
-    // Ayarlar sekmesinde Akıllı Gece/Gündüz Profili, STA/LTA ve Aile Şehirleri görünür
+    // Ayarlar sekmesinde Kaçış Feneri, Kilit Ekranı Tıbbi Kimlik ve Gece Profili görünür
     await tester.tap(find.text('Ayarlar'));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('STA/LTA P-Dalgası Erken Uyarı Nöbeti'), findsOneWidget);
     expect(find.text('Akıllı Gece / Gündüz Nöbet Profili'), findsOneWidget);
-    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -350));
+    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -320));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Aile Şehirleri Takibi (En fazla 3)'), findsOneWidget);
+    expect(find.text('Gece Elektrik Kesintisi Otomatik Kaçış Feneri'), findsOneWidget);
+    expect(find.text('Kilit Ekranında Tıbbi Kimlik Kartı'), findsOneWidget);
   });
 }

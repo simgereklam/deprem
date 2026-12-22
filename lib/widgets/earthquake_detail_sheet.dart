@@ -11,6 +11,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
   final double? userLat;
   final double? userLon;
   final String? locationLabel;
+  final double soilBoostMmi;
   final VoidCallback? onShowOnFullMap;
 
   const EarthquakeDetailSheet({
@@ -20,6 +21,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
     this.userLat,
     this.userLon,
     this.locationLabel,
+    this.soilBoostMmi = 0.0,
     this.onShowOnFullMap,
   });
 
@@ -30,6 +32,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
     double? userLat,
     double? userLon,
     String? locationLabel,
+    double soilBoostMmi = 0.0,
     VoidCallback? onShowOnFullMap,
   }) {
     return showModalBottomSheet<void>(
@@ -46,6 +49,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
         userLat: userLat,
         userLon: userLon,
         locationLabel: locationLabel,
+        soilBoostMmi: soilBoostMmi,
         onShowOnFullMap: onShowOnFullMap,
       ),
     );
@@ -121,7 +125,10 @@ class EarthquakeDetailSheet extends StatelessWidget {
                             if (earthquake.isTsunamiRisk)
                               _badge('🌊 TSUNAMİ RİSKİ', RadarColors.criticalRed),
                             _badge(
-                              earthquake.estimatedFeltLabelAt(distanceKm),
+                              earthquake.estimatedFeltLabelAt(
+                                distanceKm,
+                                soilBoostMmi: soilBoostMmi,
+                              ),
                               RadarColors.warningAmber,
                             ),
                           ],

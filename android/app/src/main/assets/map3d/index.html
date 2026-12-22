@@ -688,16 +688,125 @@
     #loading-badge.hidden {
       display: none;
     }
+
+    /* v7.0 Living Earth — Alt Kenar Canlı Sismograf Nabız Şeridi & Yeraltı Kesiti */
+    #seismo-strip-wrap {
+      pointer-events: none;
+      width: 100%;
+      max-width: 720px;
+      height: 22px;
+      margin: 0 auto 4px auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+      background: rgba(6, 12, 24, 0.62);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+    }
+
+    #seismo-canvas {
+      flex: 1;
+      height: 18px;
+      display: block;
+    }
+
+    #seismo-readout {
+      font-size: 9.5px;
+      font-weight: 800;
+      color: #00f5a0;
+      white-space: nowrap;
+      letter-spacing: 0.4px;
+    }
+
+    #ws-status-pill {
+      font-size: 9.5px;
+      font-weight: 800;
+      color: #38bdf8;
+      white-space: nowrap;
+    }
+
+    #depth-panel, #fault-card {
+      pointer-events: auto;
+      width: 100%;
+      max-width: 680px;
+      margin: 0 auto 6px auto;
+      background: rgba(7, 14, 28, 0.94);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      border-radius: 14px;
+      padding: 8px 12px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+    }
+
+    #depth-panel.hidden, #fault-card.hidden {
+      display: none;
+    }
+
+    .panel-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .panel-hdr-title {
+      font-size: 11px;
+      font-weight: 900;
+      color: #38bdf8;
+      letter-spacing: 0.6px;
+    }
+
+    #depth-canvas {
+      width: 100%;
+      height: 108px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #0b1b30 0%, #1c120d 24%, #2a130b 65%, #3d100a 100%);
+      border: 1px solid rgba(255, 176, 32, 0.25);
+      display: block;
+    }
+
+    .fault-card-meta {
+      font-size: 11px;
+      color: #cbd5e1;
+      line-height: 1.4;
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div id="loading-badge">ULTRA-HD 3D SİSMİK HARİTA v6.0 YÜKLENİYOR...</div>
+  <div id="loading-badge">LIVING EARTH 3D SİSMİK HARİTA v7.0 YÜKLENİYOR...</div>
 
-  <!-- YALNIZCA ALTTA KONTROL, ARAMA, P/S DALGA VE TOPLANMA ALANI PANELİ (ÜST %100 TEMİZ!) -->
+  <!-- YALNIZCA ALTTA KONTROL, ARAMA, YERALTI KESİTİ, P/S DALGA VE SİSMOGRAF ŞERİDİ (ÜST %100 TEMİZ!) -->
   <div id="bottom-container">
     <div id="wave-banner" class="hidden"></div>
     <div id="toast-msg" class="hidden"></div>
+
+    <!-- Tıklanabilir Canlı Fay Segmenti Bilgi Kartı -->
+    <div id="fault-card" class="hidden">
+      <div class="panel-hdr">
+        <div id="fault-card-title" class="panel-hdr-title">⚡ AKTİF FAY SEGMENTİ</div>
+        <button id="btn-fault-card-close" class="ctrl-btn" type="button">✕</button>
+      </div>
+      <div id="fault-card-body" class="fault-card-meta"></div>
+    </div>
+
+    <!-- 3D Yeraltı Derinlik (Hiposantr) Kesiti -->
+    <div id="depth-panel" class="hidden">
+      <div class="panel-hdr">
+        <div id="depth-panel-title" class="panel-hdr-title">🌋 CANLI YERALTI DERİNLİK KESİTİ (HİPOSANTR)</div>
+        <button id="btn-depth-close" class="ctrl-btn" type="button">✕</button>
+      </div>
+      <canvas id="depth-canvas" width="640" height="108"></canvas>
+    </div>
+
+    <!-- Canlı Sismograf Nabız & WebSocket Bağlantı Şeridi -->
+    <div id="seismo-strip-wrap">
+      <span id="ws-status-pill">● WS BAĞLANIYOR</span>
+      <canvas id="seismo-canvas" width="420" height="18"></canvas>
+      <span id="seismo-readout">0.00g</span>
+    </div>
 
     <div id="collapsed-bar">
       <button id="dock-handle" class="mini-pill" type="button">
@@ -705,6 +814,7 @@
         <span id="handle-label">▲ Kontroller • Uydu HD</span>
       </button>
       <button id="btn-quick-search" class="mini-pill search-pill" type="button">🔍 Ara</button>
+      <button id="btn-quick-depth" class="mini-pill" type="button">🌋 Kesit</button>
       <button id="btn-quick-shelters" class="mini-pill shelter-pill" type="button">🏥 Toplanma</button>
       <button id="btn-quick-gps" class="mini-pill accent" type="button">📍 Konumum</button>
     </div>
@@ -745,6 +855,10 @@
         <button id="btn-search-toggle" class="ctrl-btn amber" type="button">🔍 Ara</button>
         <button id="btn-my-location" class="ctrl-btn cyan active" type="button">📍 Konumum</button>
         <button id="btn-shelters" class="ctrl-btn active" type="button">🏥 Toplanma & Rota</button>
+        <button id="btn-pillars" class="ctrl-btn amber active" type="button">📊 3D Sütun</button>
+        <button id="btn-heatmap" class="ctrl-btn red" type="button">🌡️ Isı Haritası</button>
+        <button id="btn-depth" class="ctrl-btn cyan" type="button">🌋 Yeraltı Kesit</button>
+        <button id="btn-terrain" class="ctrl-btn active" type="button">⛰️ 3D Arazi</button>
         <button id="btn-timelapse" class="ctrl-btn cyan" type="button">▶ Zaman Akışı</button>
         <button id="btn-mmi" class="ctrl-btn red active" type="button">🔥 Şiddet (MMI)</button>
         <button id="btn-mode-sat" class="ctrl-btn active" type="button">🛰️ Uydu HD</button>
@@ -809,6 +923,10 @@
       let showFaults = payload.showFaultLines !== false;
       let showMmiRings = true;
       let showShelters = true;
+      let showPillars = true;
+      let showHeatmap = false;
+      let showTerrain3D = true;
+      let showDepthPanel = false;
       let currentMode = 'satellite';
       let show3DBuildings = false;
       let is3DTilt = true;
@@ -826,6 +944,12 @@
       let searchMarker = null;
       let searchTimer = null;
       let toastTimer = null;
+      let liveHeadingDeg = 0;
+      let liveGForce = 0;
+      const seismoSamples = new Array(80).fill(0);
+      let liveWs = null;
+      let liveWsConnected = false;
+      let lastWsPongMs = 0;
       const markerEntries = [];
       const shelterMarkers = [];
 
@@ -849,6 +973,15 @@
       const loadingEl = document.getElementById('loading-badge');
       const toastEl = document.getElementById('toast-msg');
       const waveBannerEl = document.getElementById('wave-banner');
+      const depthPanelEl = document.getElementById('depth-panel');
+      const depthPanelTitleEl = document.getElementById('depth-panel-title');
+      const depthCanvasEl = document.getElementById('depth-canvas');
+      const faultCardEl = document.getElementById('fault-card');
+      const faultCardTitleEl = document.getElementById('fault-card-title');
+      const faultCardBodyEl = document.getElementById('fault-card-body');
+      const seismoCanvasEl = document.getElementById('seismo-canvas');
+      const seismoReadoutEl = document.getElementById('seismo-readout');
+      const wsStatusPillEl = document.getElementById('ws-status-pill');
       const eqStripEl = document.getElementById('eq-strip');
       const focusSummaryEl = document.getElementById('focus-summary');
       const fsMagEl = document.getElementById('fs-mag');
@@ -1130,6 +1263,31 @@
         loadingEl.classList.add('hidden');
       });
 
+      function applyDynamicSkyAtmosphere() {
+        try {
+          const nowTrHour = (new Date().getUTCHours() + 3) % 24;
+          let skyColor = '#0a1930';
+          let horizonColor = '#1e3a5f';
+          if (nowTrHour >= 7 && nowTrHour < 17) {
+            skyColor = '#1d4ed8';
+            horizonColor = '#93c5fd';
+          } else if ((nowTrHour >= 17 && nowTrHour < 20) || (nowTrHour >= 5 && nowTrHour < 7)) {
+            skyColor = '#312e81';
+            horizonColor = '#fb923c';
+          }
+          if (typeof map.setSky === 'function') {
+            map.setSky({
+              'sky-color': skyColor,
+              'sky-horizon-blend': 0.55,
+              'horizon-color': horizonColor,
+              'horizon-fog-blend': 0.7,
+              'fog-color': horizonColor,
+              'fog-ground-blend': 0.35,
+            });
+          }
+        } catch (_) {}
+      }
+
       function setupUltraHDAnd3DLayers() {
         const style = map.getStyle();
         const layers = style.layers || [];
@@ -1144,8 +1302,9 @@
           });
         }
         try {
-          map.setTerrain({ source: 'aws-terrain', exaggeration: 1.35 });
+          map.setTerrain(showTerrain3D ? { source: 'aws-terrain', exaggeration: 1.65 } : null);
         } catch (_) {}
+        applyDynamicSkyAtmosphere();
 
         if (!map.getSource('google-hybrid-hd')) {
           map.addSource('google-hybrid-hd', {
@@ -1219,6 +1378,25 @@
           );
         }
 
+        // Dinamik Dağ/Vadi Kabartma Gölgelendirmesi (Hillshade)
+        if (!map.getLayer('terrain-hillshade')) {
+          try {
+            map.addLayer(
+              {
+                id: 'terrain-hillshade',
+                type: 'hillshade',
+                source: 'aws-terrain',
+                paint: {
+                  'hillshade-exaggeration': 0.38,
+                  'hillshade-shadow-color': '#020617',
+                  'hillshade-highlight-color': '#e0f2fe',
+                },
+              },
+              building3dId || undefined
+            );
+          } catch (_) {}
+        }
+
         if (map.getLayer('building-3d')) {
           map.setLayerZoomRange('building-3d', 13, 22);
           map.setPaintProperty('building-3d', 'fill-extrusion-opacity', [
@@ -1233,7 +1411,216 @@
         }
       }
 
+      // 3D Sismik Enerji Sütunları (Her deprem büyüklüğüne göre gökyüzüne yükselen 3D altıgen sütun)
+      function buildPillarsGeoJson() {
+        if (!showPillars) return { type: 'FeatureCollection', features: [] };
+        const features = [];
+        for (let i = 0; i < earthquakes.length && i < 40; i++) {
+          const eq = earthquakes[i];
+          const mag = Number(eq.mag) || 2.0;
+          const radiusKm = Math.max(2.2, Math.min(8.5, mag * 1.15));
+          const heightM = Math.round(Math.pow(Math.max(1.2, mag), 3.15) * 650);
+          features.push({
+            type: 'Feature',
+            properties: {
+              id: eq.id,
+              mag: mag,
+              height: heightM,
+              color: colorForMag(mag),
+            },
+            geometry: {
+              type: 'Polygon',
+              coordinates: makeGeoCircle(eq.lon, eq.lat, radiusKm, 6),
+            },
+          });
+        }
+        return { type: 'FeatureCollection', features: features };
+      }
+
+      // Canlı Sismik Isı Haritası (Heatmap) noktaları
+      function buildHeatmapGeoJson() {
+        const features = [];
+        for (let i = 0; i < earthquakes.length; i++) {
+          const eq = earthquakes[i];
+          features.push({
+            type: 'Feature',
+            properties: { weight: Math.max(0.2, (Number(eq.mag) || 2.0) / 5.5) },
+            geometry: { type: 'Point', coordinates: [eq.lon, eq.lat] },
+          });
+        }
+        return { type: 'FeatureCollection', features: features };
+      }
+
+      // Aile Koruma Kalkanları (Aile şehirleri etrafında 55 km koruma halkası)
+      function buildFamilyShieldsGeoJson() {
+        const features = [];
+        for (let i = 0; i < familyCities.length; i++) {
+          const fc = familyCities[i];
+          let alertNear = false;
+          for (let j = 0; j < earthquakes.length && j < 20; j++) {
+            const eq = earthquakes[j];
+            if (eq.mag >= 3.5 && haversineKm(fc.lat, fc.lon, eq.lat, eq.lon) <= 85) {
+              alertNear = true;
+              break;
+            }
+          }
+          features.push({
+            type: 'Feature',
+            properties: {
+              name: fc.name,
+              color: alertNear ? '#ff1e56' : '#ffb020',
+              fillOpacity: alertNear ? 0.16 : 0.08,
+            },
+            geometry: {
+              type: 'Polygon',
+              coordinates: makeGeoCircle(fc.lon, fc.lat, 55, 48),
+            },
+          });
+        }
+        return { type: 'FeatureCollection', features: features };
+      }
+
+      // Canlı GPS Pusula Bakış Konisi
+      function buildCompassConeGeoJson(headingDeg) {
+        const zoom = map ? map.getZoom() : 12;
+        const radiusKm = Math.max(0.18, Math.min(28, 35 / Math.pow(1.65, Math.max(0, zoom - 6))));
+        const dLat = radiusKm / 111.32;
+        const cosLat = Math.max(0.15, Math.cos(userLoc.lat * Math.PI / 180));
+        const dLon = radiusKm / (111.32 * cosLat);
+        const halfSpread = 24;
+        const coords = [[userLoc.lon, userLoc.lat]];
+        for (let a = -halfSpread; a <= halfSpread; a += 6) {
+          const rad = (headingDeg + a) * Math.PI / 180;
+          coords.push([
+            userLoc.lon + dLon * Math.sin(rad),
+            userLoc.lat + dLat * Math.cos(rad),
+          ]);
+        }
+        coords.push([userLoc.lon, userLoc.lat]);
+        return {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Polygon', coordinates: [coords] },
+            },
+          ],
+        };
+      }
+
+      const FAULT_HISTORY_INFO = {
+        'Kuzey Anadolu Fayı (KAF)': 'Tarihsel Büyükler: 1939 Erzincan (7.9), 1999 Gölcük (7.4), 1999 Düzce (7.2) • Sağ yanal doğrultu atımlı ana fay zonu.',
+        'Doğu Anadolu Fayı (DAF)': 'Tarihsel Büyükler: 2020 Elazığ (6.8), 2023 Pazarcık (7.7) & Elbistan (7.6) • Sol yanal doğrultu atımlı aktif fay.',
+        'Batı Anadolu Fay Sistemi (BAF)': 'Tarihsel Büyükler: 1970 Gediz (7.2), 2020 Sisam/İzmir (6.9) • Genişleme (graben) tektonik rejimi.',
+      };
+
+      function showFaultInfoCard(faultName, lngLat) {
+        const desc = FAULT_HISTORY_INFO[faultName] || 'Türkiye aktif sismik fay segmenti.';
+        const distKm = Math.round(haversineKm(userLoc.lat, userLoc.lon, lngLat.lat, lngLat.lng));
+        let nearby24h = 0;
+        for (let i = 0; i < earthquakes.length; i++) {
+          if (haversineKm(earthquakes[i].lat, earthquakes[i].lon, lngLat.lat, lngLat.lng) <= 90) {
+            nearby24h++;
+          }
+        }
+        faultCardTitleEl.textContent = '⚡ ' + faultName;
+        faultCardBodyEl.textContent =
+          desc + '  •  Tıklanan noktaya uzaklığınız: ' + distKm + ' km  •  Çevresindeki son kayıt: ' + nearby24h + ' deprem.';
+        faultCardEl.classList.remove('hidden');
+      }
+
       function addOverlaySourcesAndLayers() {
+        // 0A. Canlı Sismik Isı Haritası (Heatmap)
+        if (!map.getSource('eq-heatmap-src')) {
+          map.addSource('eq-heatmap-src', { type: 'geojson', data: buildHeatmapGeoJson() });
+        }
+        if (!map.getLayer('eq-heatmap-layer')) {
+          map.addLayer({
+            id: 'eq-heatmap-layer',
+            type: 'heatmap',
+            source: 'eq-heatmap-src',
+            layout: { visibility: showHeatmap ? 'visible' : 'none' },
+            paint: {
+              'heatmap-weight': ['get', 'weight'],
+              'heatmap-intensity': 1.3,
+              'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 4, 24, 10, 44],
+              'heatmap-opacity': 0.72,
+              'heatmap-color': [
+                'interpolate', ['linear'], ['heatmap-density'],
+                0, 'rgba(0, 217, 255, 0)',
+                0.25, '#00d9ff',
+                0.5, '#ffb020',
+                0.78, '#ff5a36',
+                1, '#ff1e56'
+              ],
+            },
+          });
+        }
+
+        // 0B. 3D Sismik Enerji Sütunları (Extruded 3D Pillars)
+        if (!map.getSource('eq-pillars-src')) {
+          map.addSource('eq-pillars-src', { type: 'geojson', data: buildPillarsGeoJson() });
+        }
+        if (!map.getLayer('eq-pillars-layer')) {
+          map.addLayer({
+            id: 'eq-pillars-layer',
+            type: 'fill-extrusion',
+            source: 'eq-pillars-src',
+            layout: { visibility: showPillars ? 'visible' : 'none' },
+            paint: {
+              'fill-extrusion-color': ['get', 'color'],
+              'fill-extrusion-height': ['get', 'height'],
+              'fill-extrusion-base': 0,
+              'fill-extrusion-opacity': 0.56,
+            },
+          });
+        }
+
+        // 0C. Aile Koruma Kalkanları
+        if (!map.getSource('family-shields')) {
+          map.addSource('family-shields', { type: 'geojson', data: buildFamilyShieldsGeoJson() });
+        }
+        if (!map.getLayer('family-shields-fill')) {
+          map.addLayer({
+            id: 'family-shields-fill',
+            type: 'fill',
+            source: 'family-shields',
+            paint: {
+              'fill-color': ['get', 'color'],
+              'fill-opacity': ['get', 'fillOpacity'],
+            },
+          });
+        }
+        if (!map.getLayer('family-shields-line')) {
+          map.addLayer({
+            id: 'family-shields-line',
+            type: 'line',
+            source: 'family-shields',
+            paint: {
+              'line-color': ['get', 'color'],
+              'line-width': 2.0,
+              'line-dasharray': [3, 2],
+              'line-opacity': 0.8,
+            },
+          });
+        }
+
+        // 0D. Canlı GPS Pusula Bakış Konisi
+        if (!map.getSource('user-compass-cone')) {
+          map.addSource('user-compass-cone', { type: 'geojson', data: buildCompassConeGeoJson(liveHeadingDeg) });
+        }
+        if (!map.getLayer('user-compass-cone-fill')) {
+          map.addLayer({
+            id: 'user-compass-cone-fill',
+            type: 'fill',
+            source: 'user-compass-cone',
+            paint: {
+              'fill-color': '#38bdf8',
+              'fill-opacity': 0.22,
+            },
+          });
+        }
+
         // 1. MMI Hissedilen Şiddet Halkaları
         if (!map.getSource('mmi-rings')) {
           map.addSource('mmi-rings', { type: 'geojson', data: buildMmiRingsGeoJson() });
@@ -1290,7 +1677,7 @@
           });
         }
 
-        // 3. Aktif Fay Hatları
+        // 3. Canlı Akan Aktif Fay Hatları (Tıklanabilir!)
         if (!map.getSource('fault-lines')) {
           map.addSource('fault-lines', { type: 'geojson', data: faultLinesGeoJson });
         }
@@ -1301,10 +1688,10 @@
             source: 'fault-lines',
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: {
-              'line-color': '#ffb020',
-              'line-width': 8,
-              'line-opacity': 0.24,
-              'line-blur': 4,
+              'line-color': '#ff5a36',
+              'line-width': 11,
+              'line-opacity': 0.28,
+              'line-blur': 6,
             },
           });
         }
@@ -1316,11 +1703,34 @@
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: {
               'line-color': '#ffb020',
-              'line-width': 2.5,
-              'line-opacity': 0.9,
+              'line-width': 2.6,
+              'line-opacity': 0.92,
             },
           });
         }
+        if (!map.getLayer('fault-lines-pulse')) {
+          map.addLayer({
+            id: 'fault-lines-pulse',
+            type: 'line',
+            source: 'fault-lines',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': '#fffbeb',
+              'line-width': 2.0,
+              'line-dasharray': [2, 6],
+              'line-opacity': 0.85,
+            },
+          });
+        }
+
+        map.on('click', 'fault-lines-glow', function (ev) {
+          if (ev.features && ev.features.length > 0) {
+            const fname = ev.features[0].properties && ev.features[0].properties.name;
+            if (fname) {
+              showFaultInfoCard(fname, ev.lngLat);
+            }
+          }
+        });
 
         // 4. Toplanma Alanı Yürüyüş Rotası (parlayan yeşil çizgi)
         if (!map.getSource('walking-route')) {
@@ -1354,7 +1764,7 @@
           });
         }
 
-        // 5. Mesafe Çizgisi
+        // 5. Kavisli Mesafe Enerji Yayı (Arc)
         if (!map.getSource('distance-line')) {
           map.addSource('distance-line', {
             type: 'geojson',
@@ -1368,9 +1778,9 @@
             source: 'distance-line',
             paint: {
               'line-color': '#38bdf8',
-              'line-width': 2.2,
+              'line-width': 2.6,
               'line-dasharray': [2, 2],
-              'line-opacity': 0.82,
+              'line-opacity': 0.88,
             },
           });
         }
@@ -1380,18 +1790,28 @@
 
       function buildDistanceGeoJson() {
         if (!focusedEq) return { type: 'FeatureCollection', features: [] };
+        // Merkez üssünden kullanıcıya kavisli enerji yayı (quadratic Bezier)
+        const x0 = userLoc.lon, y0 = userLoc.lat;
+        const x2 = focusedEq.lon, y2 = focusedEq.lat;
+        const dx = x2 - x0, dy = y2 - y0;
+        const mx = (x0 + x2) / 2 - dy * 0.14;
+        const my = (y0 + y2) / 2 + dx * 0.14;
+        const pts = [];
+        const steps = 28;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const u = 1 - t;
+          pts.push([
+            u * u * x0 + 2 * u * t * mx + t * t * x2,
+            u * u * y0 + 2 * u * t * my + t * t * y2,
+          ]);
+        }
         return {
           type: 'FeatureCollection',
           features: [
             {
               type: 'Feature',
-              geometry: {
-                type: 'LineString',
-                coordinates: [
-                  [userLoc.lon, userLoc.lat],
-                  [focusedEq.lon, focusedEq.lat],
-                ],
-              },
+              geometry: { type: 'LineString', coordinates: pts },
             },
           ],
         };
@@ -2024,13 +2444,282 @@
         timelapseTimer = setInterval(stepTimelapse, 1350);
       }
 
-      // Ana animasyon döngüsü (Canlı Tur + P/S Şok Dalgası)
+      // ==================== v7.0 CANLI YERALTI DERİNLİK KESİTİ (HİPOSANTR) ====================
+      function renderDepthCrossSection(now) {
+        if (!showDepthPanel || !depthCanvasEl) return;
+        const ctx = depthCanvasEl.getContext('2d');
+        if (!ctx) return;
+        const w = depthCanvasEl.width;
+        const h = depthCanvasEl.height;
+        ctx.clearRect(0, 0, w, h);
+
+        // Yüzey çizgisi (0 km) ve yer katmanları
+        const surfaceY = 22;
+        ctx.strokeStyle = '#00f5a0';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, surfaceY);
+        ctx.lineTo(w, surfaceY);
+        ctx.stroke();
+
+        // Derinlik ölçek çizgileri (10 km, 25 km, 45 km)
+        ctx.font = 'bold 10px sans-serif';
+        const markers = [
+          { km: 10, label: '10 km (Sığ)' },
+          { km: 25, label: '25 km (Kabuk)' },
+          { km: 45, label: '45 km (Derin)' },
+        ];
+        for (let i = 0; i < markers.length; i++) {
+          const y = surfaceY + (markers[i].km / 55) * (h - surfaceY - 6);
+          ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(203,213,225,0.68)';
+          ctx.fillText(markers[i].label, 8, y - 3);
+        }
+
+        const eq = focusedEq || (earthquakes.length > 0 ? earthquakes[0] : null);
+        if (!eq) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText('Kesit için bir deprem seçin', w / 2 - 70, h / 2 + 6);
+          return;
+        }
+
+        const depthKm = Math.max(1.5, Math.min(55, Number(eq.depth) || 7.0));
+        const distKm = Math.round(haversineKm(eq.lat, eq.lon, userLoc.lat, userLoc.lon));
+        const hypoX = w * 0.36;
+        const hypoY = surfaceY + (depthKm / 55) * (h - surfaceY - 8);
+        const col = colorForMag(eq.mag);
+
+        depthPanelTitleEl.textContent =
+          '🌋 YERALTI KESİTİ • ' + eq.title + ' • Derinlik: ' + Number(eq.depth).toFixed(1) + ' km • M ' + Number(eq.mag).toFixed(1);
+
+        // Eğik fay kırılma düzlemi
+        ctx.strokeStyle = 'rgba(255, 176, 32, 0.72)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(hypoX - 24, surfaceY);
+        ctx.lineTo(hypoX + 18, h - 4);
+        ctx.stroke();
+
+        // Canlı büyüyen P (mavi) ve S (kırmızı) yeraltı şok dalgası halkaları
+        const t = ((now || performance.now()) % 2600) / 2600;
+        const pRad = 10 + t * 145;
+        const sRad = 6 + t * 92;
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, ' + (0.85 * (1 - t)).toFixed(2) + ')';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(hypoX, hypoY, pRad, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 30, 86, ' + (0.9 * (1 - t)).toFixed(2) + ')';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(hypoX, hypoY, sRad, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Merkez üssü (yüzeyde) & Hiposantr (yeraltında)
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hypoX, surfaceY);
+        ctx.lineTo(hypoX, hypoY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(hypoX, hypoY, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('HİPOSANTR (' + Number(eq.depth).toFixed(1) + ' km)', hypoX + 12, hypoY + 4);
+
+        // Yüzeyde kullanıcı konum işareti
+        const userX = Math.min(w - 60, hypoX + Math.max(55, Math.min(280, distKm * 1.1)));
+        ctx.fillStyle = '#00f5a0';
+        ctx.beginPath();
+        ctx.arc(userX, surfaceY, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText('📍 ' + (userLoc.isGps ? 'Konumunuz' : userLoc.name) + ' (' + distKm + ' km)', userX - 44, surfaceY - 7);
+      }
+
+      // ==================== v7.0 CANLI SİSMOGRAF NABIZ ŞERİDİ & PUSULA KONİSİ ====================
+      function renderSeismographStrip() {
+        if (!seismoCanvasEl) return;
+        const ctx = seismoCanvasEl.getContext('2d');
+        if (!ctx) return;
+        const w = seismoCanvasEl.width;
+        const h = seismoCanvasEl.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const mid = h / 2;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, mid);
+        ctx.lineTo(w, mid);
+        ctx.stroke();
+
+        const alertPeak = liveGForce >= 0.12;
+        ctx.strokeStyle = alertPeak ? '#ff1e56' : '#00f5a0';
+        ctx.lineWidth = alertPeak ? 2.0 : 1.5;
+        ctx.beginPath();
+        const stepX = w / (seismoSamples.length - 1);
+        for (let i = 0; i < seismoSamples.length; i++) {
+          const val = Math.min(0.4, seismoSamples[i]);
+          const sign = (i % 2 === 0 ? 1 : -1);
+          const amp = (val / 0.35) * (h * 0.44) * sign;
+          const x = i * stepX;
+          const y = mid + amp;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      let lastConeUpdateMs = 0;
+      window.onNativeTelemetry = function (headingDeg, gForce) {
+        if (Number.isFinite(headingDeg)) {
+          liveHeadingDeg = headingDeg;
+        }
+        if (Number.isFinite(gForce)) {
+          liveGForce = gForce;
+          seismoSamples.shift();
+          seismoSamples.push(gForce);
+          if (seismoReadoutEl) {
+            seismoReadoutEl.textContent = gForce.toFixed(2) + 'g';
+            seismoReadoutEl.style.color = gForce >= 0.12 ? '#ff1e56' : '#00f5a0';
+          }
+          renderSeismographStrip();
+        }
+        const now = performance.now();
+        if (styleReady && map && map.getSource('user-compass-cone') && now - lastConeUpdateMs > 140) {
+          lastConeUpdateMs = now;
+          map.getSource('user-compass-cone').setData(buildCompassConeGeoJson(liveHeadingDeg));
+        }
+      };
+
+      // ==================== v7.0 HARİTA İÇİ DOĞRUDAN CANLI EMSC WEBSOCKET ====================
+      function addLiveEarthquakeMarker(eq) {
+        const color = colorForMag(eq.mag);
+        const size = eq.mag >= 5.0 ? 36 : eq.mag >= 4.0 ? 31 : eq.mag >= 3.0 ? 26 : 22;
+        const el = document.createElement('div');
+        el.className = 'eq-marker focused';
+        el.innerHTML =
+          '<div class="eq-pulse" style="border: 2.5px solid ' + color + ';"></div>' +
+          '<div class="eq-pulse eq-pulse-2" style="border: 2px solid ' + color + ';"></div>' +
+          '<div class="eq-tag" style="display:block; border-color:' + color + ';">⚡ CANLI: ' + escapeHtml(eq.title) + '</div>' +
+          '<div class="eq-dot" style="width:' + size + 'px;height:' + size + 'px;background:' + color + ';color:' + (eq.mag >= 4.0 ? '#fff' : '#05080f') + ';font-size:' + (size >= 31 ? '11.5px' : '9.5px') + ';">' + Number(eq.mag).toFixed(1) + '</div>';
+        el.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          focusEarthquake(eq, 11.8);
+          setDockOpen(true);
+        });
+        new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([eq.lon, eq.lat])
+          .addTo(map);
+        markerEntries.unshift({ eq: eq, el: el });
+      }
+
+      function handleLiveMapWsQuake(eq) {
+        const exists = earthquakes.some(function (e) { return e.id === eq.id; });
+        if (exists) return;
+        earthquakes.unshift(eq);
+        if (styleReady && map) {
+          addLiveEarthquakeMarker(eq);
+          if (map.getSource('eq-pillars-src')) map.getSource('eq-pillars-src').setData(buildPillarsGeoJson());
+          if (map.getSource('eq-heatmap-src')) map.getSource('eq-heatmap-src').setData(buildHeatmapGeoJson());
+          if (map.getSource('family-shields')) map.getSource('family-shields').setData(buildFamilyShieldsGeoJson());
+          focusEarthquake(eq, 9.8);
+          startWaveSimulation(eq);
+          showToast('⚡ CANLI DEPREM: M ' + Number(eq.mag).toFixed(1) + ' • ' + eq.title);
+        }
+      }
+
+      function connectMapLiveWebSocket() {
+        try {
+          const t0 = performance.now();
+          liveWs = new WebSocket('wss://www.seismicportal.eu/standing_order/websocket');
+          liveWs.onopen = function () {
+            liveWsConnected = true;
+            lastWsPongMs = Math.max(12, Math.round(performance.now() - t0));
+            if (wsStatusPillEl) {
+              wsStatusPillEl.textContent = '⚡ CANLI WS • ' + lastWsPongMs + 'ms';
+              wsStatusPillEl.style.color = '#00f5a0';
+            }
+          };
+          liveWs.onmessage = function (ev) {
+            try {
+              const msg = JSON.parse(ev.data);
+              const data = msg && msg.data;
+              const props = data && data.properties;
+              if (!props) return;
+              const lat = Number(props.lat);
+              const lon = Number(props.lon);
+              const mag = Number(props.mag);
+              if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(mag)) return;
+              if (lat < 34.5 || lat > 43.5 || lon < 24.5 || lon > 46.0) return;
+              const dt = new Date(props.time || Date.now());
+              const trH = String((dt.getUTCHours() + 3) % 24).padStart(2, '0');
+              const trM = String(dt.getUTCMinutes()).padStart(2, '0');
+              const eq = {
+                id: 'ws_' + (data.id || Date.now()),
+                title: String(props.flynn_region || 'TÜRKİYE') + ' (CANLI)',
+                mag: mag,
+                depth: Math.abs(Number(props.depth) || 7.0),
+                lat: lat,
+                lon: lon,
+                time: trH + ':' + trM,
+                provider: 'EMSC Canlı WS',
+              };
+              handleLiveMapWsQuake(eq);
+            } catch (_) {}
+          };
+          liveWs.onclose = function () {
+            liveWsConnected = false;
+            if (wsStatusPillEl) {
+              wsStatusPillEl.textContent = '● WS YENİDEN BAĞLANIYOR';
+              wsStatusPillEl.style.color = '#ffb020';
+            }
+            setTimeout(connectMapLiveWebSocket, 7000);
+          };
+          liveWs.onerror = function () {
+            try { liveWs.close(); } catch (_) {}
+          };
+        } catch (_) {}
+      }
+      connectMapLiveWebSocket();
+      renderSeismographStrip();
+
+      // Ana animasyon döngüsü (Canlı Tur + P/S Şok Dalgası + Akan Fay Enerjisi + Yeraltı Kesiti)
+      let lastFaultAnimMs = 0;
       function frameLoop(now) {
         if (isOrbiting && map) {
           map.rotateTo((map.getBearing() + 0.24) % 360, { duration: 0 });
         }
         if (waveActive) {
           updateWaveTick(now);
+        }
+        if (showDepthPanel) {
+          renderDepthCrossSection(now);
+        }
+        if (styleReady && showFaults && map && now - lastFaultAnimMs > 120) {
+          lastFaultAnimMs = now;
+          const glowOp = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(now * 0.004));
+          try {
+            if (map.getLayer('fault-lines-glow')) {
+              map.setPaintProperty('fault-lines-glow', 'line-opacity', glowOp);
+            }
+            if (map.getLayer('fault-lines-pulse')) {
+              const pulseOp = 0.35 + 0.55 * (0.5 + 0.5 * Math.cos(now * 0.006));
+              map.setPaintProperty('fault-lines-pulse', 'line-opacity', pulseOp);
+            }
+          } catch (_) {}
         }
         requestAnimationFrame(frameLoop);
       }
@@ -2050,6 +2739,66 @@
         stopTimelapse(true);
         setSearchOpen(true);
       });
+      document.getElementById('btn-quick-depth').addEventListener('click', function () {
+        showDepthPanel = !showDepthPanel;
+        depthPanelEl.classList.toggle('hidden', !showDepthPanel);
+        document.getElementById('btn-depth').classList.toggle('active', showDepthPanel);
+        if (showDepthPanel) renderDepthCrossSection(performance.now());
+      });
+      document.getElementById('btn-depth').addEventListener('click', function () {
+        showDepthPanel = !showDepthPanel;
+        depthPanelEl.classList.toggle('hidden', !showDepthPanel);
+        this.classList.toggle('active', showDepthPanel);
+        if (showDepthPanel) {
+          setDockOpen(false);
+          renderDepthCrossSection(performance.now());
+        }
+      });
+      document.getElementById('btn-depth-close').addEventListener('click', function () {
+        showDepthPanel = false;
+        depthPanelEl.classList.add('hidden');
+        document.getElementById('btn-depth').classList.remove('active');
+      });
+      document.getElementById('btn-fault-card-close').addEventListener('click', function () {
+        faultCardEl.classList.add('hidden');
+      });
+      document.getElementById('btn-pillars').addEventListener('click', function () {
+        showPillars = !showPillars;
+        this.classList.toggle('active', showPillars);
+        if (styleReady && map.getLayer('eq-pillars-layer')) {
+          map.setLayoutProperty('eq-pillars-layer', 'visibility', showPillars ? 'visible' : 'none');
+          if (showPillars) {
+            map.getSource('eq-pillars-src').setData(buildPillarsGeoJson());
+            if (!is3DTilt) {
+              is3DTilt = true;
+              document.getElementById('btn-tilt').classList.add('active');
+              map.easeTo({ pitch: 55, duration: 450 });
+            }
+          }
+        }
+      });
+      document.getElementById('btn-heatmap').addEventListener('click', function () {
+        showHeatmap = !showHeatmap;
+        this.classList.toggle('active', showHeatmap);
+        if (styleReady && map.getLayer('eq-heatmap-layer')) {
+          map.setLayoutProperty('eq-heatmap-layer', 'visibility', showHeatmap ? 'visible' : 'none');
+          if (showHeatmap) {
+            map.getSource('eq-heatmap-src').setData(buildHeatmapGeoJson());
+          }
+        }
+      });
+      document.getElementById('btn-terrain').addEventListener('click', function () {
+        showTerrain3D = !showTerrain3D;
+        this.classList.toggle('active', showTerrain3D);
+        if (styleReady && map) {
+          try {
+            map.setTerrain(showTerrain3D ? { source: 'aws-terrain', exaggeration: 1.65 } : null);
+            if (map.getLayer('terrain-hillshade')) {
+              map.setLayoutProperty('terrain-hillshade', 'visibility', showTerrain3D ? 'visible' : 'none');
+            }
+          } catch (_) {}
+        }
+      });
       document.getElementById('btn-quick-gps').addEventListener('click', function () {
         stopTimelapse(true);
         focusMyLocation();
@@ -2068,6 +2817,7 @@
       document.getElementById('btn-hide-dock').addEventListener('click', function () { setDockOpen(false); });
       document.getElementById('btn-back').addEventListener('click', function () {
         stopTimelapse(true);
+        try { if (liveWs) liveWs.close(); } catch (_) {}
         if (window.AndroidMapBridge && typeof window.AndroidMapBridge.closeMap === 'function') {
           window.AndroidMapBridge.closeMap();
         } else {
@@ -2180,6 +2930,9 @@
       document.getElementById('btn-faults').addEventListener('click', function () {
         showFaults = !showFaults;
         updateFaultVisibility();
+        if (styleReady && map && map.getLayer('fault-lines-pulse')) {
+          map.setLayoutProperty('fault-lines-pulse', 'visibility', showFaults ? 'visible' : 'none');
+        }
       });
       document.getElementById('btn-latest').addEventListener('click', function () {
         stopTimelapse(true);

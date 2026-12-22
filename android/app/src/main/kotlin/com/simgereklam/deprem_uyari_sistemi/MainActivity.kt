@@ -2,6 +2,9 @@ package com.simgereklam.deprem_uyari_sistemi
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -23,6 +26,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -34,8 +38,8 @@ import kotlin.math.sqrt
 
 /**
  * Flutter arayüzü ile 7/24 Android Deprem İzleme Servisi, Gerçek GPS Konumu,
- * Türkçe Sesli Uyarı (TTS), SOS Mors Kamera Flaşı, Acil SMS/WhatsApp,
- * 3D Canlı Harita ve Donanım Sismografı köprüsü.
+ * Türkçe Sesli Uyarı (TTS), SOS Mors & Kaçış Kamera Flaşı, Kilit Ekranı Tıbbi Kimlik,
+ * 5× Ses Tuşu Panik SOS, Acil SMS/WhatsApp, 3D Living Earth Haritası ve Donanım Sismografı köprüsü.
  */
 class MainActivity : FlutterActivity() {
 
@@ -43,6 +47,9 @@ class MainActivity : FlutterActivity() {
         private const val MONITOR_CHANNEL = "com.simgereklam.deprem/monitor"
         private const val SEISMOGRAPH_CHANNEL = "com.simgereklam.deprem/seismograph"
         private const val COMPASS_CHANNEL = "com.simgereklam.deprem/compass"
+        private const val PANIC_CHANNEL = "com.simgereklam.deprem/panic"
+        private const val CHANNEL_MEDICAL_ID = "deprem_medical_id_channel"
+        private const val NOTIF_ID_MEDICAL = 3003
         private const val REQ_PERMISSIONS = 5001
     }
 
@@ -52,18 +59,41 @@ class MainActivity : FlutterActivity() {
     private var pendingLocationResult: MethodChannel.Result? = null
     private var geigerTone: android.media.ToneGenerator? = null
 
+    // 5× Fiziksel Ses Tuşu Panik SOS Tetikleyici
+    private var panicEventSink: EventChannel.EventSink? = null
+    private val volumePressTimestamps = ArrayDeque<Long>()
+
     // Türkçe Sesli Uyarı (TTS)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeechText: String? = null
 
-    // Kamera Flaşı SOS Mors Kodu (· · · — — — · · ·)
+    // Kamera Flaşı SOS Mors Kodu & Sabit Kaçış Feneri
     @Volatile
     private var sosTorchRunning = false
+    @Volatile
+    private var steadyTorchRunning = false
     private var sosTorchThread: Thread? = null
 
     // İnternetsiz Bluetooth BLE Enkaz SOS Yayıncı & Tarayıcı
     private lateinit var bleSosManager: BleSosManager
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            val now = System.currentTimeMillis()
+            volumePressTimestamps.addLast(now)
+            while (volumePressTimestamps.isNotEmpty() && now - volumePressTimestamps.first() > 2600L) {
+                volumePressTimestamps.removeFirst()
+            }
+            if (volumePressTimestamps.size >= 5) {
+                volumePressTimestamps.clear()
+                panicEventSink?.success("volume_5x_panic")
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -99,6 +129,7 @@ class MainActivity : FlutterActivity() {
                             .putInt("nightStartHour", call.argument<Int>("nightStartHour") ?: 23)
                             .putInt("nightEndHour", call.argument<Int>("nightEndHour") ?: 7)
                             .putFloat("nightAlarmThreshold", (call.argument<Double>("nightAlarmThreshold") ?: 3.8).toFloat())
+                            .putBoolean("autoEscapeFlashlight", call.argument<Boolean>("autoEscapeFlashlight") ?: true)
                             .putString("familyCitiesJson", call.argument<String>("familyCitiesJson") ?: "[]")
                             .apply()
 
@@ -137,9 +168,26 @@ class MainActivity : FlutterActivity() {
                                 "bleBroadcasting" to bleSosManager.isAdvertising,
                                 "bleScanning" to bleSosManager.isScanning,
                                 "sosFlashlightActive" to sosTorchRunning,
+                                "steadyFlashlightActive" to steadyTorchRunning,
                                 "batteryLevel" to readBatteryLevel()
                             )
                         )
+                    }
+
+                    "setSteadyFlashlight" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        result.success(setSteadyFlashlight(enabled))
+                    }
+
+                    "updateLockscreenMedicalCard" -> {
+                        val title = call.argument<String>("title") ?: "Acil Tıbbi Kimlik"
+                        val body = call.argument<String>("body") ?: ""
+                        result.success(updateLockscreenMedicalNotification(title, body))
+                    }
+
+                    "clearLockscreenMedicalCard" -> {
+                        clearLockscreenMedicalNotification()
+                        result.success(true)
                     }
 
                     "playGeigerBeep" -> {
@@ -195,8 +243,16 @@ class MainActivity : FlutterActivity() {
                         } else {
                             val blood = call.argument<String>("bloodType") ?: "-"
                             val label = call.argument<String>("label") ?: "SOS"
-                            result.success(bleSosManager.startBroadcast(readBatteryLevel(), blood, label))
+                            val statusCode = call.argument<String>("statusCode") ?: "SOS"
+                            result.success(
+                                bleSosManager.startBroadcast(readBatteryLevel(), blood, label, statusCode)
+                            )
                         }
+                    }
+
+                    "broadcastBleLocalShake" -> {
+                        bleSosManager.broadcastLocalShakePulse(readBatteryLevel())
+                        result.success(true)
                     }
 
                     "stopBleSosBroadcast" -> {
@@ -348,6 +404,83 @@ class MainActivity : FlutterActivity() {
                     stopCompassStream()
                 }
             })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, PANIC_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    panicEventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    panicEventSink = null
+                }
+            })
+    }
+
+    // ==================== SABİT KAÇIŞ FENERİ & KİLİT EKRANI TIBBİ KİMLİK ====================
+    private fun setSteadyFlashlight(enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return false
+        val camId = findTorchCameraId() ?: return false
+        if (enabled && sosTorchRunning) {
+            setSosFlashlight(false)
+        }
+        return try {
+            cm.setTorchMode(camId, enabled)
+            steadyTorchRunning = enabled
+            true
+        } catch (_: Exception) {
+            steadyTorchRunning = false
+            false
+        }
+    }
+
+    private fun updateLockscreenMedicalNotification(title: String, body: String): Boolean {
+        if (body.isBlank()) {
+            clearLockscreenMedicalNotification()
+            return true
+        }
+        return try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    CHANNEL_MEDICAL_ID,
+                    "Kilit Ekranı Acil Tıbbi Kimlik",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Kurtarma ekiplerinin kilit ekranında kan grubu ve tıbbi bilgilerinizi görebilmesi için sabit kart."
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(this, CHANNEL_MEDICAL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            val notif = builder
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .build()
+            nm.notify(NOTIF_ID_MEDICAL, notif)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun clearLockscreenMedicalNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID_MEDICAL)
+        } catch (_: Exception) {
+        }
     }
 
     // ==================== TÜRKÇE SESLİ UYARI (ANDROID TTS) ====================
@@ -827,6 +960,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         setSosFlashlight(false)
+        setSteadyFlashlight(false)
         if (::bleSosManager.isInitialized) {
             bleSosManager.release()
         }

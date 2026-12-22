@@ -14,6 +14,7 @@ class NativeMonitorStatus {
   final bool bleBroadcasting;
   final bool bleScanning;
   final bool sosFlashlightActive;
+  final bool steadyFlashlightActive;
   final int batteryLevel;
 
   const NativeMonitorStatus({
@@ -26,6 +27,7 @@ class NativeMonitorStatus {
     this.bleBroadcasting = false,
     this.bleScanning = false,
     this.sosFlashlightActive = false,
+    this.steadyFlashlightActive = false,
     this.batteryLevel = -1,
   });
 }
@@ -58,12 +60,13 @@ class SeismographSample {
   });
 }
 
-/// Çevrede tespit edilen çevrimdışı Bluetooth BLE SOS sinyali.
+/// Çevrede tespit edilen çevrimdışı Bluetooth BLE SOS / Mini Mesh Durum sinyali.
 class BleSosBeacon {
   final String id;
   final String label;
   final int battery;
   final String bloodType;
+  final String statusCode;
   final int rssi;
   final double distanceMeters;
 
@@ -72,9 +75,28 @@ class BleSosBeacon {
     required this.label,
     required this.battery,
     required this.bloodType,
+    this.statusCode = 'SOS',
     required this.rssi,
     required this.distanceMeters,
   });
+
+  String get statusLabelTr {
+    switch (statusCode.toUpperCase()) {
+      case 'OK':
+        return 'İYİYİM';
+      case 'INJ':
+        return 'YARALIYIM';
+      case 'GRP':
+        return '2+ KİŞİ VARIZ';
+      case 'MED':
+        return 'SU / İLAÇ LAZIM';
+      case 'QK':
+        return '⚡ YEREL SARSINTI!';
+      case 'SOS':
+      default:
+        return 'ACİL SOS';
+    }
+  }
 }
 
 /// Sismik Kara Kutu tarafından kaydedilen gerçek yerel sarsıntı (PGA) olayı.
@@ -110,11 +132,12 @@ class BlackboxEvent {
   }
 }
 
-/// Android Kotlin EarthquakeMonitorService, 7/24 WebSocket, STA/LTA, BLE, Pusula, Geiger ve Kara Kutu köprüsü.
+/// Android Kotlin EarthquakeMonitorService, 7/24 WebSocket, STA/LTA, BLE Mesh, Pusula, Panik Tuşu ve Kara Kutu köprüsü.
 class NativeMonitorService {
   static const MethodChannel _channel = MethodChannel('com.simgereklam.deprem/monitor');
   static const EventChannel _seismographChannel = EventChannel('com.simgereklam.deprem/seismograph');
   static const EventChannel _compassChannel = EventChannel('com.simgereklam.deprem/compass');
+  static const EventChannel _panicChannel = EventChannel('com.simgereklam.deprem/panic');
 
   Future<bool> syncConfig(AppSettings settings) async {
     final familyCitiesJson = json.encode(
@@ -143,6 +166,7 @@ class NativeMonitorService {
         'nightStartHour': settings.nightStartHour,
         'nightEndHour': settings.nightEndHour,
         'nightAlarmThreshold': settings.nightAlarmThreshold,
+        'autoEscapeFlashlight': settings.autoEscapeFlashlight,
         'familyCitiesJson': familyCitiesJson,
       });
       return ok ?? false;
@@ -165,11 +189,48 @@ class NativeMonitorService {
         bleBroadcasting: map['bleBroadcasting'] == true,
         bleScanning: map['bleScanning'] == true,
         sosFlashlightActive: map['sosFlashlightActive'] == true,
+        steadyFlashlightActive: map['steadyFlashlightActive'] == true,
         batteryLevel: (map['batteryLevel'] as num?)?.toInt() ?? -1,
       );
     } catch (_) {
       return const NativeMonitorStatus();
     }
+  }
+
+  Future<bool> setSteadyFlashlight(bool enabled) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('setSteadyFlashlight', {'enabled': enabled});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> updateLockscreenMedicalCard({
+    required String title,
+    required String body,
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('updateLockscreenMedicalCard', {
+        'title': title,
+        'body': body,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> clearLockscreenMedicalCard() async {
+    try {
+      await _channel.invokeMethod<void>('clearLockscreenMedicalCard');
+    } catch (_) {}
+  }
+
+  Future<void> broadcastBleLocalShake() async {
+    try {
+      await _channel.invokeMethod<void>('broadcastBleLocalShake');
+    } catch (_) {}
   }
 
   Future<void> playGeigerBeep() async {
@@ -231,11 +292,13 @@ class NativeMonitorService {
   Future<bool> startBleSosBroadcast({
     required String bloodType,
     required String label,
+    String statusCode = 'SOS',
   }) async {
     try {
       final ok = await _channel.invokeMethod<bool>('startBleSosBroadcast', {
         'bloodType': bloodType,
         'label': label,
+        'statusCode': statusCode,
       });
       return ok ?? false;
     } catch (_) {
@@ -277,6 +340,7 @@ class NativeMonitorService {
               label: (item['label'] ?? 'Enkaz SOS').toString(),
               battery: (item['battery'] as num?)?.toInt() ?? -1,
               bloodType: (item['bloodType'] ?? '-').toString(),
+              statusCode: (item['statusCode'] ?? 'SOS').toString(),
               rssi: (item['rssi'] as num?)?.toInt() ?? -90,
               distanceMeters: (item['distanceMeters'] as num?)?.toDouble() ?? 10.0,
             ),
@@ -439,6 +503,14 @@ class NativeMonitorService {
       });
     } catch (_) {
       return const Stream<double>.empty();
+    }
+  }
+
+  Stream<String> panicStream() {
+    try {
+      return _panicChannel.receiveBroadcastStream().map((event) => event.toString());
+    } catch (_) {
+      return const Stream<String>.empty();
     }
   }
 }

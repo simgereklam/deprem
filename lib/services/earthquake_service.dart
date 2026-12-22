@@ -3,13 +3,29 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/earthquake.dart';
 
-/// Deprem veri akışı sonucu.
+/// Her bir sismik veri kaynağının anlık hız (ms) ve sağlık durumu.
+class SourceLatency {
+  final String name;
+  final int latencyMs;
+  final bool ok;
+  final int count;
+
+  const SourceLatency({
+    required this.name,
+    required this.latencyMs,
+    required this.ok,
+    required this.count,
+  });
+}
+
+/// Deprem veri akışı sonucu (5'li Süper Çekirdek + Canlı Kaynak Sağlık Telemetrisi).
 class EarthquakeFetchResult {
   final List<Earthquake> earthquakes;
   final EarthquakeProvider activeProvider;
   final bool usedFallback;
   final DateTime fetchedAtUtc;
   final List<String> activeSources;
+  final List<SourceLatency> sourceTelemetry;
 
   const EarthquakeFetchResult({
     required this.earthquakes,
@@ -17,12 +33,15 @@ class EarthquakeFetchResult {
     required this.usedFallback,
     required this.fetchedAtUtc,
     this.activeSources = const [],
+    this.sourceTelemetry = const [],
   });
 }
 
-/// Kandilli, AFAD, EMSC ve USGS canlı deprem servislerinden 4'lü paralel UTF-8 güvenli veri çeker.
+/// AFAD Resmi (Doğrudan), Kandilli, AFAD Yedek, EMSC ve USGS canlı deprem servislerinden paralel UTF-8 güvenli veri çeker.
 class EarthquakeService {
   static const String _orhanBaseUrl = 'https://api.orhanaydogdu.com.tr/deprem';
+  static const String _afadDirectBaseUrl =
+      'https://servisnet.afad.gov.tr/apigateway/deprem/apiv2/event/filter';
   static const String _emscUrl =
       'https://www.seismicportal.eu/fdsnws/event/1/query?limit=40&format=json&minlat=35.0&maxlat=43.0&minlon=25.0&maxlon=45.5';
   static const String _usgsUrl =
@@ -36,7 +55,7 @@ class EarthquakeService {
     this.timeout = const Duration(seconds: 9),
   }) : _client = client ?? http.Client();
 
-  /// Seçili kaynaktan veya 4'lü Süper modda Kandilli + AFAD + EMSC + USGS'den paralel veri çeker.
+  /// Seçili kaynaktan veya 5'li Süper modda tüm kaynaklardan paralel veri çeker ve gecikmelerini (ms) ölçer.
   Future<EarthquakeFetchResult> fetchLive({
     required EarthquakeProvider preferredProvider,
     int limit = 100,
@@ -45,32 +64,52 @@ class EarthquakeService {
       return _fetchAllParallel(limit: limit);
     }
 
+    final sw = Stopwatch()..start();
     try {
       final list = await _fetchSingleProvider(preferredProvider, limit: limit);
+      sw.stop();
       return EarthquakeFetchResult(
         earthquakes: list,
         activeProvider: preferredProvider,
         usedFallback: false,
         fetchedAtUtc: DateTime.now().toUtc(),
         activeSources: [preferredProvider.label],
+        sourceTelemetry: [
+          SourceLatency(
+            name: preferredProvider.label,
+            latencyMs: sw.elapsedMilliseconds,
+            ok: true,
+            count: list.length,
+          ),
+        ],
       );
     } catch (_) {
       final fallbackOrder = [
-        EarthquakeProvider.kandilli,
         EarthquakeProvider.afad,
+        EarthquakeProvider.kandilli,
         EarthquakeProvider.emsc,
         EarthquakeProvider.usgs,
       ].where((p) => p != preferredProvider);
 
       for (final fb in fallbackOrder) {
+        final fbSw = Stopwatch()..start();
         try {
           final list = await _fetchSingleProvider(fb, limit: limit);
+          fbSw.stop();
           return EarthquakeFetchResult(
             earthquakes: list,
             activeProvider: fb,
             usedFallback: true,
             fetchedAtUtc: DateTime.now().toUtc(),
             activeSources: [fb.label],
+            sourceTelemetry: [
+              SourceLatency(
+                name: fb.label,
+                latencyMs: fbSw.elapsedMilliseconds,
+                ok: true,
+                count: list.length,
+              ),
+            ],
           );
         } catch (_) {}
       }
@@ -78,29 +117,68 @@ class EarthquakeService {
     }
   }
 
-  /// 4 kaynağı paralel çağırır; aynı depremi eşleştirip doğrulama sayısını (örn. 3/4) işler.
+  Future<(List<Earthquake>, SourceLatency)> _timedFetch(
+    String label,
+    Future<List<Earthquake>> Function() runner,
+  ) async {
+    final sw = Stopwatch()..start();
+    try {
+      final list = await runner();
+      sw.stop();
+      return (
+        list,
+        SourceLatency(
+          name: label,
+          latencyMs: sw.elapsedMilliseconds,
+          ok: list.isNotEmpty,
+          count: list.length,
+        ),
+      );
+    } catch (_) {
+      sw.stop();
+      return (
+        <Earthquake>[],
+        SourceLatency(
+          name: label,
+          latencyMs: sw.elapsedMilliseconds,
+          ok: false,
+          count: 0,
+        ),
+      );
+    }
+  }
+
+  /// 5 hattı (AFAD Resmi + Kandilli + AFAD Yedek + EMSC + USGS) paralel çağırır ve çapraz doğrulama yapar.
   Future<EarthquakeFetchResult> _fetchAllParallel({required int limit}) async {
-    final results = await Future.wait<List<Earthquake>>([
-      _fetchOrhan('kandilli', limit: limit).catchError((_) => <Earthquake>[]),
-      _fetchOrhan('afad', limit: limit).catchError((_) => <Earthquake>[]),
-      _fetchEmsc().catchError((_) => <Earthquake>[]),
-      _fetchUsgs().catchError((_) => <Earthquake>[]),
+    final results = await Future.wait([
+      _timedFetch('AFAD Resmi', () => _fetchAfadDirect(limit: limit)),
+      _timedFetch('Kandilli', () => _fetchOrhan('kandilli', limit: limit)),
+      _timedFetch('AFAD Yedek', () => _fetchOrhan('afad', limit: limit)),
+      _timedFetch('EMSC', _fetchEmsc),
+      _timedFetch('USGS', _fetchUsgs),
     ]);
 
-    final kandilli = results[0];
-    final afad = results[1];
-    final emsc = results[2];
-    final usgs = results[3];
+    final afadDirect = results[0].$1;
+    final kandilli = results[1].$1;
+    final afadMirror = results[2].$1;
+    final emsc = results[3].$1;
+    final usgs = results[4].$1;
+    final telemetry = [
+      results[0].$2,
+      results[1].$2,
+      results[3].$2,
+      results[4].$2,
+    ];
 
     final sources = <String>[
+      if (afadDirect.isNotEmpty || afadMirror.isNotEmpty) 'AFAD',
       if (kandilli.isNotEmpty) 'Kandilli',
-      if (afad.isNotEmpty) 'AFAD',
       if (emsc.isNotEmpty) 'EMSC',
       if (usgs.isNotEmpty) 'USGS',
     ];
 
     if (sources.isEmpty) {
-      throw Exception('Kandilli, AFAD, EMSC ve USGS kaynaklarına ulaşılamadı.');
+      throw Exception('AFAD Resmi, Kandilli, EMSC ve USGS kaynaklarına ulaşılamadı.');
     }
 
     final merged = <Earthquake>[];
@@ -126,7 +204,7 @@ class EarthquakeService {
     }
 
     addWithDedup(kandilli);
-    addWithDedup(afad);
+    addWithDedup(afadDirect.isNotEmpty ? afadDirect : afadMirror);
     addWithDedup(emsc);
     addWithDedup(usgs);
 
@@ -137,16 +215,65 @@ class EarthquakeService {
       usedFallback: sources.length < 2,
       fetchedAtUtc: DateTime.now().toUtc(),
       activeSources: sources,
+      sourceTelemetry: telemetry,
     );
   }
 
   Future<List<Earthquake>> _fetchSingleProvider(
     EarthquakeProvider provider, {
     required int limit,
-  }) {
+  }) async {
     if (provider == EarthquakeProvider.emsc) return _fetchEmsc();
     if (provider == EarthquakeProvider.usgs) return _fetchUsgs();
+    if (provider == EarthquakeProvider.afad) {
+      try {
+        final direct = await _fetchAfadDirect(limit: limit);
+        if (direct.isNotEmpty) return direct;
+      } catch (_) {}
+      return _fetchOrhan('afad', limit: limit);
+    }
     return _fetchOrhan(provider.apiKey, limit: limit);
+  }
+
+  Future<List<Earthquake>> _fetchAfadDirect({required int limit}) async {
+    final nowUtc = DateTime.now().toUtc();
+    final start = nowUtc.subtract(const Duration(hours: 24));
+    final end = nowUtc.add(const Duration(hours: 1));
+    String fmt(DateTime dt) =>
+        '${dt.year.toString().padLeft(4, '0')}-'
+        '${dt.month.toString().padLeft(2, '0')}-'
+        '${dt.day.toString().padLeft(2, '0')}T'
+        '${dt.hour.toString().padLeft(2, '0')}:'
+        '${dt.minute.toString().padLeft(2, '0')}:'
+        '${dt.second.toString().padLeft(2, '0')}';
+
+    final uri = Uri.parse(
+      '$_afadDirectBaseUrl?start=${fmt(start)}&end=${fmt(end)}&limit=${limit.clamp(10, 80)}&orderby=timedesc',
+    );
+    final response = await _client.get(
+      uri,
+      headers: const {'Accept': 'application/json; charset=utf-8'},
+    ).timeout(timeout);
+
+    if (response.statusCode != 200) {
+      throw Exception('AFAD Resmi API yanıt vermedi (HTTP ${response.statusCode}).');
+    }
+
+    final decodedBody = utf8.decode(response.bodyBytes, allowMalformed: true);
+    final payload = json.decode(decodedBody);
+    if (payload is! List) {
+      throw Exception('AFAD Resmi veri biçimi beklenmedik.');
+    }
+
+    final earthquakes = <Earthquake>[];
+    for (final item in payload) {
+      if (item is Map<String, dynamic>) {
+        final parsed = Earthquake.tryFromAfadDirect(item);
+        if (parsed != null) earthquakes.add(parsed);
+      }
+    }
+    earthquakes.sort((a, b) => b.dateTime.compareTo(a.dateTime));
+    return earthquakes;
   }
 
   Future<List<Earthquake>> _fetchOrhan(

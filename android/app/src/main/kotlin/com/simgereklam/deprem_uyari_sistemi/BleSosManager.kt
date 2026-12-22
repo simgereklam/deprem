@@ -15,15 +15,17 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 
 /**
- * İnternetsiz Bluetooth Low Energy (BLE) Enkaz SOS Yayıncı ve Sinyal Radarı.
- * - GSM/İnternet kesik olsa bile çevredeki Anadolu Deprem Radarı cihazlarına SOS yayını yapar.
- * - Çevredeki SOS sinyallerini RSSI (dBm) gücü ve tahmini metre mesafesiyle tespit eder.
+ * İnternetsiz Bluetooth Low Energy (BLE) Enkaz SOS, Mini Mesh Durum Kodu ve Çapraz Cihaz Sarsıntı Ağı.
+ * - Durum Kodları: SOS, OK (İyiyim), INJ (Yaralıyım), GRP (2+ Kişi Var), MED (Su/İlaç Lazım), QK (Yerel Sarsıntı!)
+ * - Şebeke/İnternet kesik olsa bile çevredeki Anadolu Deprem Radarı cihazlarına anında ulaşır.
  */
 class BleSosManager(private val context: Context) {
 
@@ -38,6 +40,7 @@ class BleSosManager(private val context: Context) {
         val label: String,
         val battery: Int,
         val bloodType: String,
+        val statusCode: String,
         val rssi: Int,
         val distanceMeters: Double,
         val lastSeenMs: Long
@@ -54,6 +57,8 @@ class BleSosManager(private val context: Context) {
     private var advertiser: BluetoothLeAdvertiser? = null
     private var scanner: BluetoothLeScanner? = null
     private val discovered = ConcurrentHashMap<String, SosBeacon>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var stopShakeRunnable: Runnable? = null
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
@@ -74,11 +79,19 @@ class BleSosManager(private val context: Context) {
             val hasService = record.serviceUuids?.contains(SOS_SERVICE_UUID) == true
             if (manBytes == null && !hasService) return
 
-            val payload = manBytes?.toString(Charsets.UTF_8) ?: "SOS|?|?"
+            val payload = manBytes?.toString(Charsets.UTF_8) ?: "S|?|-|SOS|SOS"
             val parts = payload.split("|")
             val battery = parts.getOrNull(1)?.toIntOrNull() ?: -1
             val blood = parts.getOrNull(2)?.ifBlank { "-" } ?: "-"
-            val name = parts.getOrNull(3)?.ifBlank { "Enkaz SOS Sinyali" } ?: "Enkaz SOS Sinyali"
+            val statusCode: String
+            val name: String
+            if (parts.size >= 5) {
+                statusCode = parts[3].ifBlank { "SOS" }
+                name = parts[4].ifBlank { "Enkaz SOS" }
+            } else {
+                statusCode = "SOS"
+                name = parts.getOrNull(3)?.ifBlank { "Enkaz SOS" } ?: "Enkaz SOS"
+            }
 
             val rssi = res.rssi
             val dist = estimateDistanceMeters(rssi)
@@ -88,6 +101,7 @@ class BleSosManager(private val context: Context) {
                 label = name,
                 battery = battery,
                 bloodType = blood,
+                statusCode = statusCode,
                 rssi = rssi,
                 distanceMeters = dist,
                 lastSeenMs = System.currentTimeMillis()
@@ -117,17 +131,23 @@ class BleSosManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun startBroadcast(batteryPercent: Int, bloodType: String, shortLabel: String): Boolean {
+    fun startBroadcast(
+        batteryPercent: Int,
+        bloodType: String,
+        shortLabel: String,
+        statusCode: String = "SOS"
+    ): Boolean {
         if (!hasBluetoothPermissions() || !isBluetoothEnabled()) return false
         val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
         val adv = bm.adapter?.bluetoothLeAdvertiser ?: return false
         stopBroadcast()
 
         // 31 baytlık klasik BLE reklam paketine güvenle sığması için kısa UTF-8 yük
-        val cleanBlood = bloodType.trim().take(5)
-        val cleanName = shortLabel.trim().take(8)
-        val payloadStr = "S|$batteryPercent|$cleanBlood|$cleanName"
-        val payloadBytes = payloadStr.toByteArray(Charsets.UTF_8).take(18).toByteArray()
+        val cleanBlood = bloodType.trim().take(4)
+        val cleanCode = statusCode.trim().uppercase().take(3).ifEmpty { "SOS" }
+        val cleanName = shortLabel.trim().take(6)
+        val payloadStr = "S|$batteryPercent|$cleanBlood|$cleanCode|$cleanName"
+        val payloadBytes = payloadStr.toByteArray(Charsets.UTF_8).take(20).toByteArray()
 
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
@@ -152,8 +172,29 @@ class BleSosManager(private val context: Context) {
         }
     }
 
+    /**
+     * STA/LTA ivmeölçer yerel P-dalgası yakaladığında 15 saniyelik çapraz-cihaz BLE sarsıntı yayını yapar.
+     */
+    fun broadcastLocalShakePulse(batteryPercent: Int) {
+        if (isAdvertising) return
+        val started = startBroadcast(
+            batteryPercent = batteryPercent,
+            bloodType = "-",
+            shortLabel = "DEPREM",
+            statusCode = "QK"
+        )
+        if (started) {
+            stopShakeRunnable?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable { stopBroadcast() }
+            stopShakeRunnable = r
+            mainHandler.postDelayed(r, 15_000L)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun stopBroadcast() {
+        stopShakeRunnable?.let { mainHandler.removeCallbacks(it) }
+        stopShakeRunnable = null
         try {
             advertiser?.stopAdvertising(advertiseCallback)
         } catch (_: Exception) {
@@ -205,6 +246,7 @@ class BleSosManager(private val context: Context) {
                     "label" to b.label,
                     "battery" to b.battery,
                     "bloodType" to b.bloodType,
+                    "statusCode" to b.statusCode,
                     "rssi" to b.rssi,
                     "distanceMeters" to b.distanceMeters
                 )

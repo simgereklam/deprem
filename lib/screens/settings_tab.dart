@@ -223,6 +223,26 @@ class SettingsTab extends StatelessWidget {
                   ),
                 ),
               ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Gece Elektrik Kesintisi Otomatik Kaçış Feneri'),
+                subtitle: const Text(
+                  'Gece büyük deprem alarmı çaldığında kamera fenerini otomatik sabit yakar',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.autoEscapeFlashlight,
+                onChanged: (v) => onChanged(settings.copyWith(autoEscapeFlashlight: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Kilit Ekranında Tıbbi Kimlik Kartı'),
+                subtitle: const Text(
+                  'Kan grubunuz, alerjileriniz ve acil numaranız kilit ekranında kurtarma ekiplerine görünür',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.lockscreenMedicalCardEnabled,
+                onChanged: (v) => onChanged(settings.copyWith(lockscreenMedicalCardEnabled: v)),
+              ),
               const Divider(color: RadarColors.border),
               ListTile(
                 contentPadding: EdgeInsets.zero,

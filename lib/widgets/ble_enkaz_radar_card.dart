@@ -3,16 +3,18 @@ import 'package:flutter/material.dart';
 import '../services/native_monitor_service.dart';
 import '../theme/radar_theme.dart';
 
-/// İnternetsiz Bluetooth Low Energy (BLE) Enkaz SOS Yayıncı ve Sinyal Tarayıcı Radarı.
+/// İnternetsiz Bluetooth Low Energy (BLE) Enkaz SOS, Mini Mesh Durum Kodu ve Çapraz Cihaz Sarsıntı Radarı.
 class BleEnkazRadarCard extends StatelessWidget {
   final bool isBroadcasting;
   final bool isScanning;
   final bool bluetoothEnabled;
   final bool geigerEnabled;
+  final String selectedStatusCode;
   final List<BleSosBeacon> beacons;
   final VoidCallback onToggleBroadcast;
   final VoidCallback onToggleScan;
   final VoidCallback? onToggleGeiger;
+  final ValueChanged<String>? onSelectStatusCode;
 
   const BleEnkazRadarCard({
     super.key,
@@ -20,11 +22,21 @@ class BleEnkazRadarCard extends StatelessWidget {
     required this.isScanning,
     required this.bluetoothEnabled,
     this.geigerEnabled = true,
+    this.selectedStatusCode = 'SOS',
     required this.beacons,
     required this.onToggleBroadcast,
     required this.onToggleScan,
     this.onToggleGeiger,
+    this.onSelectStatusCode,
   });
+
+  static const _statusOptions = [
+    ('SOS', 'SOS'),
+    ('OK', 'İyiyim'),
+    ('INJ', 'Yaralıyım'),
+    ('GRP', '2+ Kişi'),
+    ('MED', 'Su/İlaç'),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -63,11 +75,11 @@ class BleEnkazRadarCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'İnternetsiz Bluetooth Enkaz Radarı (BLE)',
+                        'İnternetsiz Bluetooth Enkaz & Mini Mesh Radarı',
                         style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                       ),
                       Text(
-                        'Şebeke kesik olsa bile çevredeki SOS sinyallerini yayar ve tarar',
+                        'Şebeke kesikken SOS + durum kodu yayar, Geiger bipi ile yakın cihazları bulur',
                         style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
                       ),
                     ],
@@ -80,6 +92,34 @@ class BleEnkazRadarCard extends StatelessWidget {
               const Text(
                 'Not: Bluetooth kapalıysa cihaz ayarlarından Bluetooth\'u açın.',
                 style: TextStyle(fontSize: 11, color: RadarColors.warningAmber),
+              ),
+            ],
+            if (onSelectStatusCode != null) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _statusOptions.map((opt) {
+                  final sel = selectedStatusCode == opt.$1;
+                  return ChoiceChip(
+                    label: Text(
+                      opt.$2,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: sel ? Colors.black : RadarColors.textPrimary,
+                      ),
+                    ),
+                    selected: sel,
+                    showCheckmark: false,
+                    selectedColor: opt.$1 == 'OK'
+                        ? RadarColors.liveGreen
+                        : RadarColors.warningAmber,
+                    backgroundColor: RadarColors.surfaceElevated,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => onSelectStatusCode!(opt.$1),
+                  );
+                }).toList(),
               ),
             ],
             const SizedBox(height: 12),
@@ -162,7 +202,7 @@ class BleEnkazRadarCard extends StatelessWidget {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Çevredeki Anadolu Deprem Radarı BLE SOS sinyalleri taranıyor...',
+                        'Çevredeki Anadolu Deprem Radarı BLE SOS & Sarsıntı sinyalleri taranıyor...',
                         style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
                       ),
                     ),
@@ -170,30 +210,62 @@ class BleEnkazRadarCard extends StatelessWidget {
                 )
               else
                 ...beacons.map((b) {
-                  final strengthColor = b.rssi >= -65
-                      ? RadarColors.liveGreen
-                      : b.rssi >= -80
-                          ? RadarColors.warningAmber
-                          : RadarColors.criticalRed;
+                  final isQuakeAlert = b.statusCode.toUpperCase() == 'QK';
+                  final strengthColor = isQuakeAlert
+                      ? RadarColors.criticalRed
+                      : b.rssi >= -65
+                          ? RadarColors.liveGreen
+                          : b.rssi >= -80
+                              ? RadarColors.warningAmber
+                              : RadarColors.criticalRed;
                   return Container(
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
-                      color: RadarColors.background,
+                      color: isQuakeAlert
+                          ? RadarColors.criticalRed.withValues(alpha: 0.16)
+                          : RadarColors.background,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: strengthColor.withValues(alpha: 0.7)),
+                      border: Border.all(color: strengthColor.withValues(alpha: 0.75)),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.person_pin_circle_rounded, color: strengthColor, size: 22),
+                        Icon(
+                          isQuakeAlert ? Icons.warning_amber_rounded : Icons.person_pin_circle_rounded,
+                          color: strengthColor,
+                          size: 22,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                '${b.label}  •  Kan: ${b.bloodType}',
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      '${b.label}  •  Kan: ${b.bloodType}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: strengthColor.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      b.statusLabelTr,
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: strengthColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               Text(
                                 'Sinyal: ${b.rssi} dBm  •  Pil: ${b.battery >= 0 ? "%${b.battery}" : "?"}',

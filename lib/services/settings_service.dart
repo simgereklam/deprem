@@ -27,6 +27,9 @@ class SettingsService {
   static const _kNightStartHour = 'radar_night_start_hour';
   static const _kNightEndHour = 'radar_night_end_hour';
   static const _kNightAlarmThreshold = 'radar_night_alarm_threshold';
+  static const _kAutoEscapeFlashlight = 'radar_auto_escape_flashlight';
+  static const _kLockscreenMedical = 'radar_lockscreen_medical';
+  static const _kBuildingProfile = 'radar_building_profile';
   static const _kFamilyCities = 'radar_family_cities';
   static const _kEmergencyContacts = 'radar_emergency_contacts';
   static const _kMedicalProfile = 'radar_medical_profile';
@@ -59,6 +62,15 @@ class SettingsService {
         }
       }
 
+      var building = const BuildingSoilProfile();
+      final rawBuilding = prefs.getString(_kBuildingProfile);
+      if (rawBuilding != null && rawBuilding.isNotEmpty) {
+        final decoded = json.decode(rawBuilding);
+        if (decoded is Map<String, dynamic>) {
+          building = BuildingSoilProfile.fromJson(decoded);
+        }
+      }
+
       return AppSettings(
         provider: EarthquakeProvider.fromKey(prefs.getString(_kProvider)),
         minDisplayMagnitude: prefs.getDouble(_kMinMag) ?? 3.0,
@@ -82,6 +94,9 @@ class SettingsService {
         nightStartHour: prefs.getInt(_kNightStartHour) ?? 23,
         nightEndHour: prefs.getInt(_kNightEndHour) ?? 7,
         nightAlarmThreshold: prefs.getDouble(_kNightAlarmThreshold) ?? 3.8,
+        autoEscapeFlashlight: prefs.getBool(_kAutoEscapeFlashlight) ?? true,
+        lockscreenMedicalCardEnabled: prefs.getBool(_kLockscreenMedical) ?? false,
+        buildingProfile: building,
         familyCityNames: familyCities,
         emergencyContacts: contacts,
         medicalProfile: medical,
@@ -99,6 +114,7 @@ class SettingsService {
         settings.emergencyContacts.map((c) => c.toJson()).toList(),
       );
       final medicalJson = json.encode(settings.medicalProfile.toJson());
+      final buildingJson = json.encode(settings.buildingProfile.toJson());
       await Future.wait([
         prefs.setString(_kProvider, settings.provider.apiKey),
         prefs.setDouble(_kMinMag, settings.minDisplayMagnitude),
@@ -128,6 +144,9 @@ class SettingsService {
         prefs.setInt(_kNightStartHour, settings.nightStartHour),
         prefs.setInt(_kNightEndHour, settings.nightEndHour),
         prefs.setDouble(_kNightAlarmThreshold, settings.nightAlarmThreshold),
+        prefs.setBool(_kAutoEscapeFlashlight, settings.autoEscapeFlashlight),
+        prefs.setBool(_kLockscreenMedical, settings.lockscreenMedicalCardEnabled),
+        prefs.setString(_kBuildingProfile, buildingJson),
         prefs.setStringList(_kFamilyCities, settings.familyCityNames),
         prefs.setString(_kEmergencyContacts, contactsJson),
         prefs.setString(_kMedicalProfile, medicalJson),

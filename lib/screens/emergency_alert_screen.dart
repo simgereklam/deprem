@@ -13,6 +13,7 @@ class EmergencyAlertScreen extends StatefulWidget {
   final double? userLon;
   final String? locationLabel;
   final String? familyAlertNote;
+  final double soilBoostMmi;
   final VoidCallback onSilence;
   final VoidCallback? onSendSafeMessage;
   final VoidCallback? onOpenSafetyCheckin;
@@ -26,6 +27,7 @@ class EmergencyAlertScreen extends StatefulWidget {
     this.userLon,
     this.locationLabel,
     this.familyAlertNote,
+    this.soilBoostMmi = 0.0,
     required this.onSilence,
     this.onSendSafeMessage,
     this.onOpenSafetyCheckin,
@@ -83,7 +85,10 @@ class _EmergencyAlertScreenState extends State<EmergencyAlertScreen>
   @override
   Widget build(BuildContext context) {
     final locLabel = widget.locationLabel ?? widget.selectedCity.name;
-    final feltLabel = widget.earthquake.estimatedFeltLabelAt(_distanceKm);
+    final feltLabel = widget.earthquake.estimatedFeltLabelAt(
+      _distanceKm,
+      soilBoostMmi: widget.soilBoostMmi,
+    );
     final progress = _totalSWaveSec > 0
         ? (1.0 - (_remainingSWaveSec / _totalSWaveSec)).clamp(0.0, 1.0)
         : 1.0;

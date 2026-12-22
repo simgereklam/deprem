@@ -216,10 +216,11 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawProvider = prefs.getString("provider", "all") ?: "all"
         val provider = when (rawProvider) {
-            "afad" -> "AFAD"
+            "afad" -> "AFAD Resmi"
             "emsc" -> "EMSC"
             "kandilli" -> "Kandilli"
-            else -> "3'lü Hızlı (Kandilli+AFAD+EMSC)"
+            "usgs" -> "USGS"
+            else -> "5'li Süper + 7/24 WebSocket"
         }
         val threshold = prefs.getFloat("alarmThreshold", 4.5f)
         val city = prefs.getString("cityName", "İstanbul") ?: "İstanbul"
@@ -270,7 +271,7 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             "7/24 Deprem İzleme Servisi",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Arka planda Kandilli, AFAD ve EMSC canlı deprem takibini açık tutar."
+            description = "Arka planda AFAD Resmi, Kandilli, EMSC WebSocket ve USGS canlı deprem takibini açık tutar."
             setShowBadge(false)
         }
 
@@ -311,21 +312,22 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
         when (preferred) {
             "afad" -> {
-                combined.addAll(fetchOrhanList("afad"))
+                combined.addAll(fetchDirectAfadList())
+                if (combined.isEmpty()) combined.addAll(fetchOrhanList("afad"))
                 if (combined.isEmpty()) combined.addAll(fetchOrhanList("kandilli"))
             }
             "kandilli" -> {
                 combined.addAll(fetchOrhanList("kandilli"))
-                if (combined.isEmpty()) combined.addAll(fetchOrhanList("afad"))
+                if (combined.isEmpty()) combined.addAll(fetchDirectAfadList())
             }
             "emsc" -> {
                 combined.addAll(fetchEmscList())
-                if (combined.isEmpty()) combined.addAll(fetchOrhanList("kandilli"))
+                if (combined.isEmpty()) combined.addAll(fetchDirectAfadList())
             }
             else -> {
-                // 3'lü Ultra Hızlı: Kandilli + AFAD + EMSC birleştirilir!
+                // 5'li Ultra Hızlı: AFAD Resmi + Kandilli + AFAD Yedek + EMSC + 7/24 WS!
+                combined.addAll(fetchDirectAfadList())
                 combined.addAll(fetchOrhanList("kandilli"))
-                combined.addAll(fetchOrhanList("afad"))
                 combined.addAll(fetchEmscList())
             }
         }
@@ -487,6 +489,46 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         } catch (_: Exception) {
         }
         return list
+    }
+
+    private fun fetchDirectAfadList(): List<BgQuake> {
+        val out = mutableListOf<BgQuake>()
+        try {
+            val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val nowMs = System.currentTimeMillis()
+            val startStr = iso.format(java.util.Date(nowMs - 24L * 3600L * 1000L))
+            val endStr = iso.format(java.util.Date(nowMs + 3600L * 1000L))
+            val url =
+                "https://servisnet.afad.gov.tr/apigateway/deprem/apiv2/event/filter?start=$startStr&end=$endStr&limit=25&orderby=timedesc"
+            val body = httpGet(url) ?: return emptyList()
+            val arr = JSONArray(body)
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val id = "afad_${item.optString("eventID", "")}"
+                val mag = item.optString("magnitude", "").toDoubleOrNull() ?: continue
+                val lat = item.optString("latitude", "").toDoubleOrNull() ?: continue
+                val lon = item.optString("longitude", "").toDoubleOrNull() ?: continue
+                val depth = item.optString("depth", "").toDoubleOrNull() ?: 7.0
+                val loc = item.optString("location", "Türkiye")
+                val neigh = item.optString("neighborhood", "").trim()
+                val title = if (neigh.isNotEmpty() && !loc.contains(neigh, ignoreCase = true)) {
+                    "$neigh - $loc"
+                } else {
+                    loc
+                }
+                val dateStr = item.optString("date", "")
+                val eventMs = try {
+                    iso.parse(dateStr)?.time ?: nowMs
+                } catch (_: Exception) {
+                    nowMs
+                }
+                out.add(BgQuake(id, title, mag, depth, lat, lon, eventMs, "AFAD Resmi"))
+            }
+        } catch (_: Exception) {
+        }
+        return out
     }
 
     private fun fetchOrhanList(provider: String): List<BgQuake> {
@@ -779,7 +821,19 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         val playSound = prefs.getBoolean("soundEnabled", true)
         val vibrate = prefs.getBoolean("vibrationEnabled", true)
         val voiceAlert = prefs.getBoolean("voiceAlertEnabled", true)
+        val autoEscapeFlash = prefs.getBoolean("autoEscapeFlashlight", true)
         val city = prefs.getString("cityName", "İstanbul") ?: "İstanbul"
+
+        if (autoEscapeFlash && isNightWindowNow()) {
+            setEscapeTorch(true)
+        }
+
+        if (isLocalSensor) {
+            try {
+                BleSosManager(applicationContext).broadcastLocalShakePulse(100)
+            } catch (_: Exception) {
+            }
+        }
 
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -946,6 +1000,7 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
     private fun stopAlarmPlayback() {
         stopAlarmSirenOnly()
+        setEscapeTorch(false)
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -959,6 +1014,23 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         } catch (_: Exception) {
         }
         wakeLock = null
+    }
+
+    private fun setEscapeTorch(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as? android.hardware.camera2.CameraManager ?: return
+            for (id in cm.cameraIdList) {
+                val chars = cm.getCameraCharacteristics(id)
+                val hasFlash = chars.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                val facing = chars.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)
+                if (hasFlash && facing == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK) {
+                    cm.setTorchMode(id, enabled)
+                    return
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun resolveVibrator(): Vibrator? {
