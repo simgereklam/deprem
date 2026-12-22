@@ -146,7 +146,89 @@ class BuildingSoilProfile {
   }
 }
 
-/// Kullanıcı tercihleri, 7/24 arka plan izleme, canlı GPS, STA/LTA, bina profili, kaçış feneri, tıbbi kimlik ve çanta.
+/// Aile Buluşma Noktası Planı (1. ve 2. Buluşma Parkı / Alanı, çevrimdışı saklanır).
+class FamilyMeetingPoint {
+  final String name;
+  final String note;
+  final double latitude;
+  final double longitude;
+
+  const FamilyMeetingPoint({
+    required this.name,
+    this.note = '',
+    required this.latitude,
+    required this.longitude,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'note': note,
+        'lat': latitude,
+        'lon': longitude,
+      };
+
+  static FamilyMeetingPoint? tryFromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final name = (raw['name'] ?? '').toString().trim();
+    final lat = (raw['lat'] as num?)?.toDouble();
+    final lon = (raw['lon'] as num?)?.toDouble();
+    if (name.isEmpty || lat == null || lon == null) return null;
+    return FamilyMeetingPoint(
+      name: name,
+      note: (raw['note'] ?? '').toString().trim(),
+      latitude: lat,
+      longitude: lon,
+    );
+  }
+}
+
+/// "Ben de Hissettim" kişisel çevrimdışı deprem günlüğü kaydı.
+class FeltQuakeEntry {
+  final String quakeId;
+  final String title;
+  final double magnitude;
+  final String feltLevel; // 'Hafif', 'Orta', 'Şiddetli'
+  final String note;
+  final DateTime savedAtUtc;
+
+  const FeltQuakeEntry({
+    required this.quakeId,
+    required this.title,
+    required this.magnitude,
+    required this.feltLevel,
+    this.note = '',
+    required this.savedAtUtc,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'quakeId': quakeId,
+        'title': title,
+        'magnitude': magnitude,
+        'feltLevel': feltLevel,
+        'note': note,
+        'savedAtMs': savedAtUtc.millisecondsSinceEpoch,
+      };
+
+  static FeltQuakeEntry? tryFromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final title = (raw['title'] ?? '').toString().trim();
+    final level = (raw['feltLevel'] ?? '').toString().trim();
+    if (title.isEmpty || level.isEmpty) return null;
+    final ms = (raw['savedAtMs'] as num?)?.toInt();
+    return FeltQuakeEntry(
+      quakeId: (raw['quakeId'] ?? '').toString(),
+      title: title,
+      magnitude: (raw['magnitude'] as num?)?.toDouble() ?? 0.0,
+      feltLevel: level,
+      note: (raw['note'] ?? '').toString().trim(),
+      savedAtUtc: ms != null
+          ? DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true)
+          : DateTime.now().toUtc(),
+    );
+  }
+}
+
+/// Kullanıcı tercihleri, 7/24 koruma, canlı GPS, STA/LTA, Afet Pil Modu, Buluşma Planı, SKT ve Hissettim Günlüğü.
 class AppSettings {
   final EarthquakeProvider provider;
   final double minDisplayMagnitude;
@@ -172,11 +254,15 @@ class AppSettings {
   final double nightAlarmThreshold;
   final bool autoEscapeFlashlight;
   final bool lockscreenMedicalCardEnabled;
+  final bool disasterBatteryMode;
   final BuildingSoilProfile buildingProfile;
   final List<String> familyCityNames;
   final List<EmergencyContact> emergencyContacts;
   final EmergencyMedicalProfile medicalProfile;
   final List<String> checkedKitItems;
+  final Map<String, String> kitExpiryDates;
+  final List<FamilyMeetingPoint> meetingPoints;
+  final List<FeltQuakeEntry> feltJournal;
 
   const AppSettings({
     this.provider = EarthquakeProvider.allFast,
@@ -203,11 +289,15 @@ class AppSettings {
     this.nightAlarmThreshold = 3.8,
     this.autoEscapeFlashlight = true,
     this.lockscreenMedicalCardEnabled = false,
+    this.disasterBatteryMode = false,
     this.buildingProfile = const BuildingSoilProfile(),
     this.familyCityNames = const [],
     this.emergencyContacts = const [],
     this.medicalProfile = const EmergencyMedicalProfile(),
     this.checkedKitItems = const [],
+    this.kitExpiryDates = const {},
+    this.meetingPoints = const [],
+    this.feltJournal = const [],
   });
 
   TurkishCity get selectedCity => TurkishCities.findByName(selectedCityName);
@@ -223,6 +313,8 @@ class AppSettings {
 
   String get effectiveLocationLabel =>
       hasLiveGps ? '${selectedCity.name} (GPS)' : selectedCity.name;
+
+  int get effectiveRefreshSeconds => disasterBatteryMode ? 60 : refreshSeconds;
 
   bool get isNightWindowNow {
     if (!nightProfileEnabled) return false;
@@ -262,11 +354,15 @@ class AppSettings {
     double? nightAlarmThreshold,
     bool? autoEscapeFlashlight,
     bool? lockscreenMedicalCardEnabled,
+    bool? disasterBatteryMode,
     BuildingSoilProfile? buildingProfile,
     List<String>? familyCityNames,
     List<EmergencyContact>? emergencyContacts,
     EmergencyMedicalProfile? medicalProfile,
     List<String>? checkedKitItems,
+    Map<String, String>? kitExpiryDates,
+    List<FamilyMeetingPoint>? meetingPoints,
+    List<FeltQuakeEntry>? feltJournal,
   }) {
     return AppSettings(
       provider: provider ?? this.provider,
@@ -294,11 +390,15 @@ class AppSettings {
       autoEscapeFlashlight: autoEscapeFlashlight ?? this.autoEscapeFlashlight,
       lockscreenMedicalCardEnabled:
           lockscreenMedicalCardEnabled ?? this.lockscreenMedicalCardEnabled,
+      disasterBatteryMode: disasterBatteryMode ?? this.disasterBatteryMode,
       buildingProfile: buildingProfile ?? this.buildingProfile,
       familyCityNames: familyCityNames ?? this.familyCityNames,
       emergencyContacts: emergencyContacts ?? this.emergencyContacts,
       medicalProfile: medicalProfile ?? this.medicalProfile,
       checkedKitItems: checkedKitItems ?? this.checkedKitItems,
+      kitExpiryDates: kitExpiryDates ?? this.kitExpiryDates,
+      meetingPoints: meetingPoints ?? this.meetingPoints,
+      feltJournal: feltJournal ?? this.feltJournal,
     );
   }
 }

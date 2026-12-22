@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import '../models/app_settings.dart';
 import '../models/earthquake.dart';
 import '../models/turkish_cities.dart';
 import '../theme/radar_theme.dart';
@@ -13,6 +14,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
   final String? locationLabel;
   final double soilBoostMmi;
   final VoidCallback? onShowOnFullMap;
+  final ValueChanged<FeltQuakeEntry>? onLogFelt;
 
   const EarthquakeDetailSheet({
     super.key,
@@ -23,6 +25,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
     this.locationLabel,
     this.soilBoostMmi = 0.0,
     this.onShowOnFullMap,
+    this.onLogFelt,
   });
 
   static Future<void> show(
@@ -34,6 +37,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
     String? locationLabel,
     double soilBoostMmi = 0.0,
     VoidCallback? onShowOnFullMap,
+    ValueChanged<FeltQuakeEntry>? onLogFelt,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -51,6 +55,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
         locationLabel: locationLabel,
         soilBoostMmi: soilBoostMmi,
         onShowOnFullMap: onShowOnFullMap,
+        onLogFelt: onLogFelt,
       ),
     );
   }
@@ -279,6 +284,13 @@ class EarthquakeDetailSheet extends StatelessWidget {
                   }).toList(),
                 ),
               ],
+              if (onLogFelt != null) ...[
+                const SizedBox(height: 18),
+                _FeltLoggerSection(
+                  earthquake: earthquake,
+                  onSave: onLogFelt!,
+                ),
+              ],
             ],
           ),
         ),
@@ -345,6 +357,147 @@ class EarthquakeDetailSheet extends StatelessWidget {
               fontWeight: FontWeight.w700,
               color: RadarColors.textPrimary,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeltLoggerSection extends StatefulWidget {
+  final Earthquake earthquake;
+  final ValueChanged<FeltQuakeEntry> onSave;
+
+  const _FeltLoggerSection({
+    required this.earthquake,
+    required this.onSave,
+  });
+
+  @override
+  State<_FeltLoggerSection> createState() => _FeltLoggerSectionState();
+}
+
+class _FeltLoggerSectionState extends State<_FeltLoggerSection> {
+  String _selectedLevel = 'Orta';
+  final TextEditingController _noteCtrl = TextEditingController();
+  bool _saved = false;
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: RadarColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(
+          color: (_saved ? RadarColors.liveGreen : RadarColors.infoCyan).withValues(alpha: 0.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                _saved ? Icons.check_circle_rounded : Icons.edit_note_rounded,
+                size: 18,
+                color: _saved ? RadarColors.liveGreen : RadarColors.infoCyan,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _saved
+                    ? 'Günlüğünüze Kaydedildi (Ben de Hissettim)'
+                    : 'BEN DE HİSSETTİM (KİŞİSEL GÜNLÜK)',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.9,
+                  color: _saved ? RadarColors.liveGreen : RadarColors.infoCyan,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: ['Hafif', 'Orta', 'Şiddetli'].map((lvl) {
+              final selected = _selectedLevel == lvl;
+              final c = lvl == 'Şiddetli'
+                  ? RadarColors.criticalRed
+                  : lvl == 'Orta'
+                      ? RadarColors.warningAmber
+                      : RadarColors.liveGreen;
+              return ChoiceChip(
+                label: Text(
+                  lvl,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: selected ? Colors.black : RadarColors.textPrimary,
+                  ),
+                ),
+                selected: selected,
+                showCheckmark: false,
+                selectedColor: c,
+                backgroundColor: RadarColors.surface,
+                onSelected: (_) => setState(() {
+                  _selectedLevel = lvl;
+                  _saved = false;
+                }),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _noteCtrl,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: InputDecoration(
+                    hintText: 'Kısa not (örn. 4. katta avize sallandı)',
+                    hintStyle: const TextStyle(fontSize: 11.5, color: RadarColors.textMuted),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                    filled: true,
+                    fillColor: RadarColors.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9),
+                      borderSide: const BorderSide(color: RadarColors.border),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: RadarColors.infoCyan,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                ),
+                onPressed: () {
+                  widget.onSave(
+                    FeltQuakeEntry(
+                      quakeId: widget.earthquake.id,
+                      title: widget.earthquake.title,
+                      magnitude: widget.earthquake.magnitude,
+                      feltLevel: _selectedLevel,
+                      note: _noteCtrl.text.trim(),
+                      savedAtUtc: DateTime.now().toUtc(),
+                    ),
+                  );
+                  setState(() => _saved = true);
+                },
+                child: const Text('Kaydet', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
+              ),
+            ],
           ),
         ],
       ),

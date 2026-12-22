@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
 import '../models/earthquake.dart';
 
-/// Kullanıcı ayarlarını cihazda kalıcı olarak saklar.
+/// Kullanıcı ayarlarını, buluşma planını, SKT tarihlerini ve Hissettim günlüğünü cihazda saklar.
 class SettingsService {
   static const _kProvider = 'radar_provider';
   static const _kMinMag = 'radar_min_mag';
@@ -29,11 +29,15 @@ class SettingsService {
   static const _kNightAlarmThreshold = 'radar_night_alarm_threshold';
   static const _kAutoEscapeFlashlight = 'radar_auto_escape_flashlight';
   static const _kLockscreenMedical = 'radar_lockscreen_medical';
+  static const _kDisasterBattery = 'radar_disaster_battery';
   static const _kBuildingProfile = 'radar_building_profile';
   static const _kFamilyCities = 'radar_family_cities';
   static const _kEmergencyContacts = 'radar_emergency_contacts';
   static const _kMedicalProfile = 'radar_medical_profile';
   static const _kCheckedKitItems = 'radar_checked_kit_items';
+  static const _kKitExpiryDates = 'radar_kit_expiry_dates';
+  static const _kMeetingPoints = 'radar_meeting_points';
+  static const _kFeltJournal = 'radar_felt_journal';
 
   Future<AppSettings> load() async {
     try {
@@ -71,6 +75,41 @@ class SettingsService {
         }
       }
 
+      final expiryDates = <String, String>{};
+      final rawExpiry = prefs.getString(_kKitExpiryDates);
+      if (rawExpiry != null && rawExpiry.isNotEmpty) {
+        final decoded = json.decode(rawExpiry);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k != null && v != null) expiryDates[k.toString()] = v.toString();
+          });
+        }
+      }
+
+      final meetings = <FamilyMeetingPoint>[];
+      final rawMeetings = prefs.getString(_kMeetingPoints);
+      if (rawMeetings != null && rawMeetings.isNotEmpty) {
+        final decoded = json.decode(rawMeetings);
+        if (decoded is List) {
+          for (final item in decoded) {
+            final parsed = FamilyMeetingPoint.tryFromJson(item);
+            if (parsed != null) meetings.add(parsed);
+          }
+        }
+      }
+
+      final journal = <FeltQuakeEntry>[];
+      final rawJournal = prefs.getString(_kFeltJournal);
+      if (rawJournal != null && rawJournal.isNotEmpty) {
+        final decoded = json.decode(rawJournal);
+        if (decoded is List) {
+          for (final item in decoded) {
+            final parsed = FeltQuakeEntry.tryFromJson(item);
+            if (parsed != null) journal.add(parsed);
+          }
+        }
+      }
+
       return AppSettings(
         provider: EarthquakeProvider.fromKey(prefs.getString(_kProvider)),
         minDisplayMagnitude: prefs.getDouble(_kMinMag) ?? 3.0,
@@ -96,11 +135,15 @@ class SettingsService {
         nightAlarmThreshold: prefs.getDouble(_kNightAlarmThreshold) ?? 3.8,
         autoEscapeFlashlight: prefs.getBool(_kAutoEscapeFlashlight) ?? true,
         lockscreenMedicalCardEnabled: prefs.getBool(_kLockscreenMedical) ?? false,
+        disasterBatteryMode: prefs.getBool(_kDisasterBattery) ?? false,
         buildingProfile: building,
         familyCityNames: familyCities,
         emergencyContacts: contacts,
         medicalProfile: medical,
         checkedKitItems: checkedKit,
+        kitExpiryDates: expiryDates,
+        meetingPoints: meetings,
+        feltJournal: journal,
       );
     } catch (_) {
       return const AppSettings();
@@ -115,6 +158,14 @@ class SettingsService {
       );
       final medicalJson = json.encode(settings.medicalProfile.toJson());
       final buildingJson = json.encode(settings.buildingProfile.toJson());
+      final expiryJson = json.encode(settings.kitExpiryDates);
+      final meetingsJson = json.encode(
+        settings.meetingPoints.map((m) => m.toJson()).toList(),
+      );
+      final journalJson = json.encode(
+        settings.feltJournal.take(30).map((j) => j.toJson()).toList(),
+      );
+
       await Future.wait([
         prefs.setString(_kProvider, settings.provider.apiKey),
         prefs.setDouble(_kMinMag, settings.minDisplayMagnitude),
@@ -146,11 +197,15 @@ class SettingsService {
         prefs.setDouble(_kNightAlarmThreshold, settings.nightAlarmThreshold),
         prefs.setBool(_kAutoEscapeFlashlight, settings.autoEscapeFlashlight),
         prefs.setBool(_kLockscreenMedical, settings.lockscreenMedicalCardEnabled),
+        prefs.setBool(_kDisasterBattery, settings.disasterBatteryMode),
         prefs.setString(_kBuildingProfile, buildingJson),
         prefs.setStringList(_kFamilyCities, settings.familyCityNames),
         prefs.setString(_kEmergencyContacts, contactsJson),
         prefs.setString(_kMedicalProfile, medicalJson),
         prefs.setStringList(_kCheckedKitItems, settings.checkedKitItems),
+        prefs.setString(_kKitExpiryDates, expiryJson),
+        prefs.setString(_kMeetingPoints, meetingsJson),
+        prefs.setString(_kFeltJournal, journalJson),
       ]);
     } catch (_) {}
   }

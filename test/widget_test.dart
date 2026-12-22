@@ -145,6 +145,9 @@ class _FakeNativeMonitorService extends NativeMonitorService {
   Future<bool> shareText(String message) async => true;
 
   @override
+  Future<bool> openDialer(String phone) async => true;
+
+  @override
   Stream<SeismographSample> seismographStream() => const Stream<SeismographSample>.empty();
 
   @override
@@ -165,7 +168,7 @@ class _FakeNativeMonitorService extends NativeMonitorService {
 
 void main() {
   testWidgets(
-      'Anadolu Deprem Radarı v7.0 Living Earth Ultimate AFAD Resmi, Telemetri, Tatbikat, Kaçış Feneri ve Türkçe verileri doğru gösterir',
+      'Anadolu Deprem Radarı v8.0 Apex AFAD Resmi, Bölge Filtresi, Hava Durumu, Buluşma Planı, 72s Pil Modu ve Türkçe verileri doğru gösterir',
       (WidgetTester tester) async {
     final mockClient = MockClient((request) async {
       final url = request.url.toString();
@@ -282,8 +285,9 @@ void main() {
     expect(find.text('Alkasnak - Muradiye (Van)'), findsOneWidget);
     expect(find.text('3D Canlı Yatay'), findsOneWidget);
     expect(find.text('Konumum'), findsWidgets);
+    expect(find.text('Yakınım <150km'), findsOneWidget);
 
-    // Acil & SOS sekmesinde v7.0 Tatbikat, Kaçış Feneri, İyi misin? ve BLE Mini Mesh görünür
+    // Acil & SOS sekmesinde v8.0 Tatbikat, Kaçış Feneri, BLE Mini Mesh, Hava Durumu, Buluşma Planı görünür
     await tester.tap(find.text('Acil & SOS'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('GÜVENDEYİM (SMS)'), findsOneWidget);
@@ -293,14 +297,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('KAÇIŞ FENERİ'), findsOneWidget);
     expect(find.text('SOS YAYINI AÇ'), findsOneWidget);
+    await tester.drag(find.text('SOS YAYINI AÇ'), const Offset(0, -450));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Deprem Sonrası Dış Ortam Hava Durumu'), findsOneWidget);
+    expect(find.text('Aile Buluşma Noktası Planı'), findsOneWidget);
 
-    // Ayarlar sekmesinde Kaçış Feneri, Kilit Ekranı Tıbbi Kimlik ve Gece Profili görünür
+    // Ayarlar sekmesinde Kaçış Feneri, Kilit Ekranı Tıbbi Kimlik, 72s Afet Pil Modu ve Gece Profili görünür
     await tester.tap(find.text('Ayarlar'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Akıllı Gece / Gündüz Nöbet Profili'), findsOneWidget);
-    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -320));
+    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -340));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Gece Elektrik Kesintisi Otomatik Kaçış Feneri'), findsOneWidget);
     expect(find.text('Kilit Ekranında Tıbbi Kimlik Kartı'), findsOneWidget);
+    expect(find.text('72 Saatlik Afet Pil Tasarrufu Modu'), findsOneWidget);
   });
 }

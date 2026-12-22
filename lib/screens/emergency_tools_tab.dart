@@ -5,17 +5,22 @@ import '../models/earthquake.dart';
 import '../models/turkish_cities.dart';
 import '../services/native_monitor_service.dart';
 import '../services/shelter_service.dart';
+import '../services/weather_service.dart';
 import '../theme/radar_theme.dart';
 import '../widgets/ble_enkaz_radar_card.dart';
 import '../widgets/building_risk_card.dart';
+import '../widgets/family_meeting_card.dart';
 import '../widgets/fault_risk_card.dart';
+import '../widgets/felt_journal_card.dart';
 import '../widgets/medical_and_kit_card.dart';
+import '../widgets/outdoor_weather_card.dart';
+import '../widgets/seismic_7day_chart_card.dart';
 import '../widgets/seismic_analytics_card.dart';
 import '../widgets/seismic_blackbox_card.dart';
 import '../widgets/seismograph_card.dart';
 import '../widgets/shelter_compass_card.dart';
 
-/// Deprem düdüğü, SOS Mors Flaş, Kaçış Feneri, BLE Mini Mesh, Toplanma Pusulası, Tatbikat, Bina Riski ve Kara Kutu sekmesi.
+/// Deprem düdüğü, SOS Mors Flaş, Kaçış Feneri, BLE Mini Mesh, Toplanma Pusulası, Buluşma Planı, Hava Durumu, 7 Günlük Grafik ve Kara Kutu sekmesi.
 class EmergencyToolsTab extends StatefulWidget {
   final bool isWhistlePlaying;
   final bool isSosFlashActive;
@@ -39,6 +44,8 @@ class EmergencyToolsTab extends StatefulWidget {
   final bool backgroundEnabled;
   final bool nightGuardEnabled;
   final double nightGuardThresholdG;
+  final bool disasterBatteryMode;
+  final ValueChanged<bool> onToggleDisasterBatteryMode;
   final List<double> seismographSamples;
   final double currentG;
   final double staLtaRatio;
@@ -62,11 +69,23 @@ class EmergencyToolsTab extends StatefulWidget {
   final List<EmergencyContact> emergencyContacts;
   final EmergencyMedicalProfile medicalProfile;
   final List<String> checkedKitItems;
+  final Map<String, String> kitExpiryDates;
+  final List<FamilyMeetingPoint> meetingPoints;
+  final List<FeltQuakeEntry> feltJournal;
+  final OutdoorWeather? outdoorWeather;
+  final bool isLoadingWeather;
+  final VoidCallback onRefreshWeather;
   final List<ShelterPoint> nearbyShelters;
   final bool isLoadingShelters;
   final ValueChanged<bool> onToggleNightGuard;
   final ValueChanged<EmergencyMedicalProfile> onSaveMedicalProfile;
   final ValueChanged<List<String>> onUpdateKitItems;
+  final ValueChanged<Map<String, String>> onUpdateKitExpiry;
+  final ValueChanged<List<FamilyMeetingPoint>> onUpdateMeetingPoints;
+  final ValueChanged<FamilyMeetingPoint> onRouteToMeetingPoint;
+  final VoidCallback onShareFamilyPlan;
+  final ValueChanged<int> onDeleteFeltEntry;
+  final ValueChanged<String> onCallPhone;
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onRequestBatteryExemption;
   final VoidCallback onRequestLocationPermission;
@@ -101,6 +120,8 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.backgroundEnabled,
     required this.nightGuardEnabled,
     required this.nightGuardThresholdG,
+    required this.disasterBatteryMode,
+    required this.onToggleDisasterBatteryMode,
     required this.seismographSamples,
     required this.currentG,
     required this.staLtaRatio,
@@ -124,11 +145,23 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.emergencyContacts,
     required this.medicalProfile,
     required this.checkedKitItems,
+    required this.kitExpiryDates,
+    required this.meetingPoints,
+    required this.feltJournal,
+    required this.outdoorWeather,
+    required this.isLoadingWeather,
+    required this.onRefreshWeather,
     required this.nearbyShelters,
     required this.isLoadingShelters,
     required this.onToggleNightGuard,
     required this.onSaveMedicalProfile,
     required this.onUpdateKitItems,
+    required this.onUpdateKitExpiry,
+    required this.onUpdateMeetingPoints,
+    required this.onRouteToMeetingPoint,
+    required this.onShareFamilyPlan,
+    required this.onDeleteFeltEntry,
+    required this.onCallPhone,
     required this.onRequestNotificationPermission,
     required this.onRequestBatteryExemption,
     required this.onRequestLocationPermission,
@@ -628,6 +661,59 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
+        // 3A. DEPREM SONRASI DIŞ ORTAM CANLI HAVA DURUMU & SOĞUK GECE UYARISI (ÜCRETSİZ OPEN-METEO)
+        OutdoorWeatherCard(
+          weather: widget.outdoorWeather,
+          locationLabel: widget.effectiveLocationLabel,
+          isLoading: widget.isLoadingWeather,
+          onRefresh: widget.onRefreshWeather,
+        ),
+        const SizedBox(height: 14),
+
+        // 3A2. AİLE BULUŞMA NOKTASI PLANI (KALICI 3D PİN + WHATSAPP PLANI)
+        FamilyMeetingCard(
+          meetingPoints: widget.meetingPoints,
+          currentLat: widget.effectiveLat,
+          currentLon: widget.effectiveLon,
+          currentLocationLabel: widget.effectiveLocationLabel,
+          nearestShelter: widget.nearbyShelters.isNotEmpty ? widget.nearbyShelters.first : null,
+          onUpdatePoints: widget.onUpdateMeetingPoints,
+          onRouteToPoint: widget.onRouteToMeetingPoint,
+          onShareFamilyPlan: widget.onShareFamilyPlan,
+        ),
+        const SizedBox(height: 14),
+
+        // 3A3. 72 SAATLİK AFET PİL TASARRUFU HIZLI ANAHTARI
+        Material(
+          color: widget.disasterBatteryMode
+              ? RadarColors.liveGreen.withValues(alpha: 0.14)
+              : RadarColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: widget.disasterBatteryMode ? RadarColors.liveGreen : RadarColors.border,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SwitchListTile(
+            secondary: Icon(
+              Icons.battery_saver_rounded,
+              color: widget.disasterBatteryMode ? RadarColors.liveGreen : RadarColors.warningAmber,
+            ),
+            title: const Text(
+              '72 Saatlik Afet Pil Tasarrufu Modu',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+            ),
+            subtitle: const Text(
+              'Elektrik kesintisinde pili korur (60 sn tarama • GPS, siren ve BLE SOS korunur)',
+              style: TextStyle(fontSize: 11, color: RadarColors.textSecondary),
+            ),
+            value: widget.disasterBatteryMode,
+            onChanged: widget.onToggleDisasterBatteryMode,
+          ),
+        ),
+        const SizedBox(height: 14),
+
         // 3B. KONUM FAY RİSK KARNESİ (100% ÇEVRİMDIŞI FAY MESAFE ANALİZİ)
         FaultRiskCard(
           latitude: widget.effectiveLat,
@@ -644,12 +730,14 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
-        // 3C. ACİL TIBBİ KİMLİK & DEPREM ÇANTASI TAKİPÇİSİ
+        // 3C. ACİL TIBBİ KİMLİK & SKT TAKİPLİ DEPREM ÇANTASI
         MedicalAndKitCard(
           profile: widget.medicalProfile,
           checkedKitItems: widget.checkedKitItems,
+          kitExpiryDates: widget.kitExpiryDates,
           onSaveProfile: widget.onSaveMedicalProfile,
           onUpdateKit: widget.onUpdateKitItems,
+          onUpdateKitExpiry: widget.onUpdateKitExpiry,
         ),
         const SizedBox(height: 14),
 
@@ -657,6 +745,17 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         SeismicAnalyticsCard(
           earthquakes: widget.earthquakes,
           familyCities: widget.familyCities,
+        ),
+        const SizedBox(height: 14),
+
+        // 4B. 7 GÜNLÜK SİSMİK ENERJİ BOŞALIMI & EN AKTİF 5 BÖLGE GRAFİĞİ
+        Seismic7DayChartCard(earthquakes: widget.earthquakes),
+        const SizedBox(height: 14),
+
+        // 4C. "BEN DE HİSSETTİM" KİŞİSEL ÇEVRİMDIŞI DEPREM GÜNLÜĞÜ
+        FeltJournalCard(
+          entries: widget.feltJournal,
+          onDeleteAt: widget.onDeleteFeltEntry,
         ),
         const SizedBox(height: 14),
 
@@ -805,7 +904,7 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         const SizedBox(height: 16),
 
         const Text(
-          'ACİL ÇAĞRI NUMARALARI',
+          'ACİL ÇAĞRI NUMARALARI (TEK DOKUNUŞLA ARA)',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
@@ -864,29 +963,42 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
   }
 
   Widget _numberCard(String number, String title, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-      decoration: BoxDecoration(
-        color: RadarColors.surface,
+    return Material(
+      color: RadarColors.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.45)),
+        side: BorderSide(color: color.withValues(alpha: 0.55)),
       ),
-      child: Column(
-        children: [
-          Text(
-            number,
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: color),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => widget.onCallPhone(number),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.call_rounded, size: 16, color: color),
+                  const SizedBox(width: 4),
+                  Text(
+                    number,
+                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: color),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: RadarColors.textPrimary,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: RadarColors.textPrimary,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

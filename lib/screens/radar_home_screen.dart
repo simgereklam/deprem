@@ -13,6 +13,7 @@ import '../services/emsc_websocket_service.dart';
 import '../services/native_monitor_service.dart';
 import '../services/settings_service.dart';
 import '../services/shelter_service.dart';
+import '../services/weather_service.dart';
 import '../theme/radar_theme.dart';
 import '../widgets/earthquake_detail_sheet.dart';
 import '../widgets/seismic_map_view.dart';
@@ -24,13 +25,14 @@ import 'fullscreen_map_screen.dart';
 import 'safety_checkin_screen.dart';
 import 'settings_tab.dart';
 
-/// Anadolu Deprem Radarı v7.0 Living Earth Ultimate ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
+/// Anadolu Deprem Radarı v8.0 Apex ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
 class RadarHomeScreen extends StatefulWidget {
   final EarthquakeService? earthquakeService;
   final SettingsService? settingsService;
   final AlarmService? alarmService;
   final NativeMonitorService? nativeMonitorService;
   final ShelterService? shelterService;
+  final WeatherService? weatherService;
   final bool enableNetworkTiles;
 
   const RadarHomeScreen({
@@ -40,6 +42,7 @@ class RadarHomeScreen extends StatefulWidget {
     this.alarmService,
     this.nativeMonitorService,
     this.shelterService,
+    this.weatherService,
     this.enableNetworkTiles = true,
   });
 
@@ -54,10 +57,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   late final AlarmService _alarmService;
   late final NativeMonitorService _nativeMonitor;
   late final ShelterService _shelterService;
+  late final WeatherService _weatherService;
   EmscWebSocketService? _emscWs;
   late final bool _ownsEarthquakeService;
   late final bool _ownsAlarmService;
   late final bool _ownsShelterService;
+  late final bool _ownsWeatherService;
 
   late final AnimationController _radarController;
   final MapController _mapController = MapController();
@@ -67,6 +72,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   NativeMonitorStatus _monitorStatus = const NativeMonitorStatus();
   List<Earthquake> _allEarthquakes = [];
   List<ShelterPoint> _nearbyShelters = [];
+  OutdoorWeather? _outdoorWeather;
+  bool _isLoadingWeather = false;
   List<BlackboxEvent> _blackboxEvents = const [];
   List<SourceLatency> _sourceTelemetry = const [];
   bool _isLoadingShelters = false;
@@ -84,6 +91,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   int _selectedTab = 0;
   String _searchQuery = '';
+  String _regionFilter = 'Tümü';
   bool _isWhistlePlaying = false;
   bool _isSosFlashActive = false;
   bool _isSteadyFlashlightActive = false;
@@ -119,11 +127,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     _ownsEarthquakeService = widget.earthquakeService == null;
     _ownsAlarmService = widget.alarmService == null;
     _ownsShelterService = widget.shelterService == null;
+    _ownsWeatherService = widget.weatherService == null;
     _earthquakeService = widget.earthquakeService ?? EarthquakeService();
     _settingsService = widget.settingsService ?? SettingsService();
     _alarmService = widget.alarmService ?? AlarmService();
     _nativeMonitor = widget.nativeMonitorService ?? NativeMonitorService();
     _shelterService = widget.shelterService ?? ShelterService();
+    _weatherService = widget.weatherService ?? WeatherService();
 
     _radarController = AnimationController(
       vsync: this,
@@ -279,6 +289,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       _settings = loaded;
       _activeProvider = loaded.provider;
     });
+    if (loaded.disasterBatteryMode) {
+      _radarController.stop();
+    }
 
     await _nativeMonitor.requestNotificationPermission();
     await _nativeMonitor.syncConfig(loaded);
@@ -290,6 +303,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     await _refreshData();
     _restartPollingTimer();
     unawaited(_loadShelters(fetchRemote: widget.enableNetworkTiles));
+    unawaited(_loadWeather(fetchRemote: widget.enableNetworkTiles));
     unawaited(_loadBlackboxEvents());
   }
 
@@ -303,6 +317,28 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       _isBleBroadcasting = status.bleBroadcasting;
       _isBleScanning = status.bleScanning;
     });
+  }
+
+  Future<void> _loadWeather({required bool fetchRemote}) async {
+    final cached = await _weatherService.loadCached();
+    if (mounted && cached != null) {
+      setState(() => _outdoorWeather = cached);
+    }
+    if (!fetchRemote) return;
+    if (mounted) setState(() => _isLoadingWeather = true);
+    try {
+      final fresh = await _weatherService.fetchLive(
+        _settings.effectiveLatitude,
+        _settings.effectiveLongitude,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (fresh != null) _outdoorWeather = fresh;
+        _isLoadingWeather = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingWeather = false);
+    }
   }
 
   Future<void> _loadShelters({required bool fetchRemote}) async {
@@ -359,6 +395,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       }
       if (widget.enableNetworkTiles) {
         _loadShelters(fetchRemote: true);
+        _loadWeather(fetchRemote: true);
       }
     } else if (centerMap) {
       final lat = _settings.effectiveLatitude;
@@ -376,7 +413,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   void _restartPollingTimer() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(
-      Duration(seconds: _settings.refreshSeconds),
+      Duration(seconds: _settings.effectiveRefreshSeconds),
       (_) => _refreshData(),
     );
   }
@@ -402,6 +439,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     if (_ownsEarthquakeService) _earthquakeService.dispose();
     if (_ownsAlarmService) _alarmService.dispose();
     if (_ownsShelterService) _shelterService.dispose();
+    if (_ownsWeatherService) _weatherService.dispose();
     super.dispose();
   }
 
@@ -558,6 +596,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       'familyCities': _settings.familyCities
           .map((c) => {'name': c.name, 'lat': c.latitude, 'lon': c.longitude})
           .toList(),
+      'meetingPoints': _settings.meetingPoints.map((m) => m.toJson()).toList(),
       'shelters': _nearbyShelters.map((s) => s.toJson()).toList(),
       'routeToShelter': routeToShelter?.toJson(),
       'focusedId': focus?.id,
@@ -582,6 +621,47 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _routeToMeetingPoint(FamilyMeetingPoint pt) async {
+    final target = ShelterPoint(
+      name: '🏕️ ${pt.name}',
+      type: 'park',
+      latitude: pt.latitude,
+      longitude: pt.longitude,
+      distanceMeters: 0,
+      address: pt.note.isNotEmpty ? pt.note : 'Aile Buluşma Noktası',
+    );
+    await _openFullScreenLandscapeMap(routeToShelter: target);
+  }
+
+  Future<void> _shareFamilyMeetingPlan() async {
+    if (_settings.meetingPoints.isEmpty) return;
+    final buf = StringBuffer()
+      ..writeln('🏕️ AİLE DEPREM BULUŞMA PLANIMIZ (Anadolu Deprem Radarı)')
+      ..writeln('Telefonlar çekmezse buluşacağımız noktalar:');
+    for (var i = 0; i < _settings.meetingPoints.length; i++) {
+      final p = _settings.meetingPoints[i];
+      final url =
+          'https://maps.google.com/?q=${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}';
+      buf.writeln('${i + 1}. ${p.name}${p.note.isNotEmpty ? " (${p.note})" : ""}');
+      buf.writeln('   Konum: $url');
+    }
+    final phone = _settings.emergencyContacts.isNotEmpty
+        ? _settings.emergencyContacts.first.phone
+        : '';
+    await _nativeMonitor.openWhatsApp(phone, buf.toString().trim());
+  }
+
+  Future<void> _logFeltEarthquake(FeltQuakeEntry entry) async {
+    final next = [entry, ..._settings.feltJournal].take(40).toList();
+    await _updateSettings(_settings.copyWith(feltJournal: next));
+  }
+
+  Future<void> _deleteFeltEntry(int index) async {
+    if (index < 0 || index >= _settings.feltJournal.length) return;
+    final next = [..._settings.feltJournal]..removeAt(index);
+    await _updateSettings(_settings.copyWith(feltJournal: next));
   }
 
   Future<String> _buildEmergencyStatusMessage({required bool isHelp}) async {
@@ -926,11 +1006,21 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   Future<void> _updateSettings(AppSettings updated) async {
     final providerChanged = updated.provider != _settings.provider;
-    final intervalChanged = updated.refreshSeconds != _settings.refreshSeconds;
+    final intervalChanged =
+        updated.effectiveRefreshSeconds != _settings.effectiveRefreshSeconds;
+    final batteryModeChanged =
+        updated.disasterBatteryMode != _settings.disasterBatteryMode;
 
     setState(() {
       _settings = updated;
     });
+    if (batteryModeChanged) {
+      if (updated.disasterBatteryMode) {
+        _radarController.stop();
+      } else {
+        _radarController.repeat();
+      }
+    }
     await _settingsService.save(updated);
     await _nativeMonitor.syncConfig(updated);
     await _syncLockscreenMedicalCard(updated);
@@ -952,10 +1042,42 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         .trim();
   }
 
+  bool _matchesRegionFilter(Earthquake eq) {
+    switch (_regionFilter) {
+      case 'Yakınım':
+        return eq.distanceKmTo(
+              _settings.effectiveLatitude,
+              _settings.effectiveLongitude,
+            ) <=
+            150.0;
+      case 'Marmara':
+        return eq.latitude >= 39.7 &&
+            eq.latitude <= 42.1 &&
+            eq.longitude >= 26.0 &&
+            eq.longitude <= 30.9;
+      case 'Ege':
+        return eq.latitude >= 36.5 &&
+            eq.latitude < 39.7 &&
+            eq.longitude >= 26.0 &&
+            eq.longitude <= 30.5;
+      case 'Akdeniz':
+        return eq.latitude >= 35.5 &&
+            eq.latitude <= 37.9 &&
+            eq.longitude >= 29.0 &&
+            eq.longitude <= 37.2;
+      case 'Doğu':
+        return eq.longitude >= 37.2;
+      case 'Tümü':
+      default:
+        return true;
+    }
+  }
+
   List<Earthquake> get _filteredEarthquakes {
     final q = _normTr(_searchQuery);
     return _allEarthquakes.where((eq) {
       if (eq.magnitude < _settings.minDisplayMagnitude) return false;
+      if (!_matchesRegionFilter(eq)) return false;
       if (q.isEmpty) return true;
       final inTitle = _normTr(eq.title).contains(q);
       final inEpi = eq.epiCenterCity != null && _normTr(eq.epiCenterCity!).contains(q);
@@ -1000,16 +1122,20 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   ),
                 ),
                 Text(
-                  _settings.backgroundMonitorEnabled
-                      ? (_settings.nightProfileEnabled && _settings.isNightWindowNow
-                          ? 'Gece Nöbeti • v7.0 Living Earth'
-                          : '7/24 Korumalı • v7.0 Living Earth')
-                      : 'Türkiye Anlık Deprem Takibi',
+                  _settings.disasterBatteryMode
+                      ? 'Afet Pil Modu (60 sn) • v8.0 Apex'
+                      : (_settings.backgroundMonitorEnabled
+                          ? (_settings.nightProfileEnabled && _settings.isNightWindowNow
+                              ? 'Gece Nöbeti • v8.0 Apex'
+                              : '7/24 Korumalı • v8.0 Apex')
+                          : 'Türkiye Anlık Deprem Takibi'),
                   style: TextStyle(
                     fontSize: 10.5,
-                    color: _settings.backgroundMonitorEnabled
-                        ? RadarColors.liveGreen
-                        : RadarColors.textSecondary,
+                    color: _settings.disasterBatteryMode
+                        ? RadarColors.warningAmber
+                        : (_settings.backgroundMonitorEnabled
+                            ? RadarColors.liveGreen
+                            : RadarColors.textSecondary),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1099,6 +1225,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             backgroundEnabled: _settings.backgroundMonitorEnabled,
             nightGuardEnabled: _settings.nightGuardEnabled,
             nightGuardThresholdG: _settings.nightGuardThresholdG,
+            disasterBatteryMode: _settings.disasterBatteryMode,
+            onToggleDisasterBatteryMode: (v) => _updateSettings(
+              _settings.copyWith(disasterBatteryMode: v),
+            ),
             seismographSamples: _seismographSamples,
             currentG: _currentG,
             staLtaRatio: _staLtaRatio,
@@ -1124,6 +1254,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             emergencyContacts: _settings.emergencyContacts,
             medicalProfile: _settings.medicalProfile,
             checkedKitItems: _settings.checkedKitItems,
+            kitExpiryDates: _settings.kitExpiryDates,
+            meetingPoints: _settings.meetingPoints,
+            feltJournal: _settings.feltJournal,
+            outdoorWeather: _outdoorWeather,
+            isLoadingWeather: _isLoadingWeather,
+            onRefreshWeather: () => _loadWeather(fetchRemote: true),
             nearbyShelters: _nearbyShelters,
             isLoadingShelters: _isLoadingShelters,
             onToggleNightGuard: (enabled) => _updateSettings(
@@ -1135,6 +1271,16 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             onUpdateKitItems: (items) => _updateSettings(
               _settings.copyWith(checkedKitItems: items),
             ),
+            onUpdateKitExpiry: (dates) => _updateSettings(
+              _settings.copyWith(kitExpiryDates: dates),
+            ),
+            onUpdateMeetingPoints: (pts) => _updateSettings(
+              _settings.copyWith(meetingPoints: pts),
+            ),
+            onRouteToMeetingPoint: _routeToMeetingPoint,
+            onShareFamilyPlan: _shareFamilyMeetingPlan,
+            onDeleteFeltEntry: _deleteFeltEntry,
+            onCallPhone: (phone) => _nativeMonitor.openDialer(phone),
             onRequestNotificationPermission: () async {
               await _nativeMonitor.requestNotificationPermission();
               await _refreshNativeStatus();
@@ -1172,6 +1318,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             onRefreshGpsLocation: () async {
               await _refreshGpsLocation(centerMap: true, askPermission: true);
             },
+            onCallPhone: (phone) => _nativeMonitor.openDialer(phone),
           ),
         ],
       ),
@@ -1272,6 +1419,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   locationLabel: _settings.effectiveLocationLabel,
                   soilBoostMmi: _settings.buildingProfile.soilAmplificationMmi,
                   onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
+                  onLogFelt: _logFeltEarthquake,
                 );
               },
             );
@@ -1351,7 +1499,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                       onChanged: (value) => setState(() => _searchQuery = value),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   Row(
                     children: [
                       Expanded(
@@ -1364,6 +1512,17 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                               _magChip('3.0+', 3.0),
                               _magChip('3.5+', 3.5),
                               _magChip('4.0+', 4.0),
+                              Container(
+                                width: 1,
+                                height: 18,
+                                margin: const EdgeInsets.symmetric(horizontal: 6),
+                                color: RadarColors.border,
+                              ),
+                              _regionChip('Yakınım', 'Yakınım <150km'),
+                              _regionChip('Marmara', 'Marmara'),
+                              _regionChip('Ege', 'Ege'),
+                              _regionChip('Akdeniz', 'Akdeniz'),
+                              _regionChip('Doğu', 'Doğu Anadolu'),
                             ],
                           ),
                         ),
@@ -1398,7 +1557,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                           Text(
                             _searchQuery.isNotEmpty
                                 ? '"$_searchQuery" için eşleşen deprem kaydı yok.'
-                                : 'M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} filtre kriterine uyan deprem yok.',
+                                : _regionFilter != 'Tümü'
+                                    ? '$_regionFilter bölgesinde M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} deprem yok.'
+                                    : 'M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} filtre kriterine uyan deprem yok.',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: RadarColors.textSecondary,
@@ -1480,6 +1641,36 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     );
   }
 
+  Widget _regionChip(String key, String label) {
+    final selected = _regionFilter == key;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.black : RadarColors.infoCyan,
+          ),
+        ),
+        selected: selected,
+        showCheckmark: false,
+        selectedColor: RadarColors.infoCyan,
+        backgroundColor: RadarColors.surface,
+        side: BorderSide(
+          color: selected
+              ? RadarColors.infoCyan
+              : RadarColors.infoCyan.withValues(alpha: 0.45),
+        ),
+        visualDensity: VisualDensity.compact,
+        onSelected: (_) {
+          setState(() => _regionFilter = selected ? 'Tümü' : key);
+        },
+      ),
+    );
+  }
+
   Widget _buildEarthquakeCard(Earthquake eq) {
     final color = RadarColors.forMagnitude(eq.magnitude);
     final isAlertLevel = eq.magnitude >= _settings.effectiveAlarmThreshold;
@@ -1523,6 +1714,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               locationLabel: _settings.effectiveLocationLabel,
               soilBoostMmi: _settings.buildingProfile.soilAmplificationMmi,
               onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
+              onLogFelt: _logFeltEarthquake,
             );
           },
           child: Padding(

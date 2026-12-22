@@ -150,7 +150,7 @@ class NativeMonitorService {
         'backgroundEnabled': settings.backgroundMonitorEnabled,
         'provider': settings.provider.apiKey,
         'alarmThreshold': settings.alarmThreshold,
-        'refreshSeconds': settings.refreshSeconds,
+        'refreshSeconds': settings.effectiveRefreshSeconds,
         'cityName': settings.effectiveLocationLabel,
         'cityLat': settings.effectiveLatitude,
         'cityLon': settings.effectiveLongitude,
@@ -450,6 +450,15 @@ class NativeMonitorService {
         'phone': phone,
         'message': message,
       });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openDialer(String phone) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openDialer', {'phone': phone});
       return ok ?? false;
     } catch (_) {
       return false;

@@ -17,6 +17,7 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onRequestBatteryExemption;
   final VoidCallback onRefreshGpsLocation;
+  final ValueChanged<String>? onCallPhone;
 
   const SettingsTab({
     super.key,
@@ -29,6 +30,7 @@ class SettingsTab extends StatelessWidget {
     required this.onRequestNotificationPermission,
     required this.onRequestBatteryExemption,
     required this.onRefreshGpsLocation,
+    this.onCallPhone,
   });
 
   Future<void> _pickCity(BuildContext context, {bool forFamily = false}) async {
@@ -243,6 +245,16 @@ class SettingsTab extends StatelessWidget {
                 value: settings.lockscreenMedicalCardEnabled,
                 onChanged: (v) => onChanged(settings.copyWith(lockscreenMedicalCardEnabled: v)),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('72 Saatlik Afet Pil Tasarrufu Modu'),
+                subtitle: const Text(
+                  'Radar animasyonunu durdurur ve yenilemeyi 60 sn yapar; acil uyarı, GPS ve BLE SOS tam güçte kalır',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.disasterBatteryMode,
+                onChanged: (v) => onChanged(settings.copyWith(disasterBatteryMode: v)),
+              ),
               const Divider(color: RadarColors.border),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -382,12 +394,32 @@ class SettingsTab extends StatelessWidget {
                     leading: const Icon(Icons.contact_phone_rounded, color: RadarColors.liveGreen),
                     title: Text(contact.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text(contact.phone, style: const TextStyle(fontSize: 12)),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline, color: RadarColors.criticalRed, size: 20),
-                      onPressed: () {
-                        final next = [...settings.emergencyContacts]..removeAt(idx);
-                        onChanged(settings.copyWith(emergencyContacts: next));
-                      },
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (onCallPhone != null)
+                          IconButton(
+                            tooltip: 'Ara',
+                            icon: const Icon(
+                              Icons.call_rounded,
+                              color: RadarColors.liveGreen,
+                              size: 20,
+                            ),
+                            onPressed: () => onCallPhone!(contact.phone),
+                          ),
+                        IconButton(
+                          tooltip: 'Sil',
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: RadarColors.criticalRed,
+                            size: 20,
+                          ),
+                          onPressed: () {
+                            final next = [...settings.emergencyContacts]..removeAt(idx);
+                            onChanged(settings.copyWith(emergencyContacts: next));
+                          },
+                        ),
+                      ],
                     ),
                   );
                 }),

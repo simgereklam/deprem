@@ -361,6 +361,11 @@ class MainActivity : FlutterActivity() {
                         result.success(openWhatsApp(phone, message))
                     }
 
+                    "openDialer" -> {
+                        val phone = call.argument<String>("phone") ?: ""
+                        result.success(openDialer(phone))
+                    }
+
                     "shareText" -> {
                         val message = call.argument<String>("message") ?: ""
                         result.success(shareText(message))
@@ -624,6 +629,20 @@ class MainActivity : FlutterActivity() {
             true
         } catch (_: Exception) {
             shareText(message)
+        }
+    }
+
+    private fun openDialer(phone: String): Boolean {
+        val clean = phone.replace(Regex("[^+0-9*#]"), "")
+        if (clean.isEmpty()) return false
+        return try {
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
