@@ -91,6 +91,7 @@ class Map3DActivity : Activity(), SensorEventListener {
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
             settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.userAgentString = settings.userAgentString.replace("; wv", "")
 
             webViewClient = WebViewClient()
             webChromeClient = WebChromeClient()

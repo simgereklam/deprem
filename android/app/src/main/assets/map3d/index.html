@@ -1295,15 +1295,31 @@
         pitch: 0,
         bearing: 0,
         minZoom: 4.5,
-        maxZoom: 20.5,
+        maxZoom: 20.0,
         maxPitch: 75,
+        maxParallelImageRequests: 24,
+        fadeDuration: 120,
         antialias: true,
         attributionControl: false,
       });
 
       // Akıllı 3D Arazi: Şehir içi sokak yakınlaştırmasında (zoom >= 13.5) zemini cetvel gibi düzleştirir,
       // bölge/Türkiye görünümüne uzaklaşınca dağları ve fay vadilerini 3D yükseltir!
+      // ÖNEMLİ: Terrain değişimi asla uçuş (flyTo/zoom) ortasında yapılmaz; sadece moveend'de
+      // veya yüksek yakınlaştırma öncesi temizce kapatılır — böylece karo (tile) boşluğu oluşmaz!
       let lastTerrainState = null;
+      function disableTerrainNow() {
+        if (!map || !map.getSource('aws-terrain')) return;
+        if (lastTerrainState === false) return;
+        lastTerrainState = false;
+        try {
+          map.setTerrain(null);
+          if (map.getLayer('terrain-hillshade')) {
+            map.setLayoutProperty('terrain-hillshade', 'visibility', 'none');
+          }
+        } catch (_) {}
+      }
+
       function syncSmartTerrain() {
         if (!map || !map.getSource('aws-terrain')) return;
         const z = map.getZoom();
@@ -1318,7 +1334,12 @@
         } catch (_) {}
       }
 
-      map.on('zoom', syncSmartTerrain);
+      map.on('moveend', function () {
+        syncSmartTerrain();
+        if (map && typeof map.triggerRepaint === 'function') {
+          map.triggerRepaint();
+        }
+      });
 
       map.on('style.load', function () {
         setupUltraHDAnd3DLayers();
@@ -1385,8 +1406,29 @@
         setDockOpen(!dockOpen);
       });
 
-      map.on('error', function () {
+      let tileRetryTimer = null;
+      let tileRetryAttempt = 0;
+      map.on('error', function (ev) {
         loadingEl.classList.add('hidden');
+        if (ev && (ev.sourceId === 'google-hybrid-hd' || ev.sourceId === 'google-streets-hd')) {
+          if (tileRetryTimer || tileRetryAttempt >= 2) return;
+          tileRetryTimer = setTimeout(function () {
+            tileRetryTimer = null;
+            tileRetryAttempt++;
+            try {
+              const src = map && map.getSource(ev.sourceId);
+              if (src && typeof src.setTiles === 'function') {
+                const lyrs = ev.sourceId === 'google-hybrid-hd' ? 'y' : 'm';
+                src.setTiles([
+                  'https://mt0.google.com/vt/lyrs=' + lyrs + '&hl=tr&scale=2&x={x}&y={y}&z={z}',
+                  'https://mt1.google.com/vt/lyrs=' + lyrs + '&hl=tr&scale=2&x={x}&y={y}&z={z}',
+                  'https://mt2.google.com/vt/lyrs=' + lyrs + '&hl=tr&scale=2&x={x}&y={y}&z={z}',
+                  'https://mt3.google.com/vt/lyrs=' + lyrs + '&hl=tr&scale=2&x={x}&y={y}&z={z}',
+                ]);
+              }
+            } catch (_) {}
+          }, 1100);
+        }
       });
 
       function applyDynamicSkyAtmosphere() {
@@ -1418,6 +1460,15 @@
         const style = map.getStyle();
         const layers = style.layers || [];
 
+        // Arka plan asla beyaz/krem kalmasın — koyu radar zemini
+        for (let i = 0; i < layers.length; i++) {
+          if (layers[i].type === 'background') {
+            try {
+              map.setPaintProperty(layers[i].id, 'background-color', '#07101c');
+            } catch (_) {}
+          }
+        }
+
         if (!map.getSource('aws-terrain')) {
           map.addSource('aws-terrain', {
             type: 'raster-dem',
@@ -1430,6 +1481,32 @@
         syncSmartTerrain();
         applyDynamicSkyAtmosphere();
 
+        // Kesintisiz Uydu Yedeği (Esri World Imagery — Google karosu gecikirse bile asla boş kare görünmez!)
+        if (!map.getSource('esri-sat-fallback')) {
+          map.addSource('esri-sat-fallback', {
+            type: 'raster',
+            tiles: [
+              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            ],
+            tileSize: 256,
+            maxzoom: 18,
+          });
+        }
+
+        // Kesintisiz Sokak Yedeği (OpenStreetMap)
+        if (!map.getSource('osm-streets-fallback')) {
+          map.addSource('osm-streets-fallback', {
+            type: 'raster',
+            tiles: [
+              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            ],
+            tileSize: 256,
+            maxzoom: 19,
+          });
+        }
+
+        // scale=2 gerçek 512x512 piksel karo döndürür; tileSize: 512 ile 4× daha az istek atılır,
+        // hız sınırlaması olmadan anında ve sıfır boşluklu HD sokak/bina yüklenir!
         if (!map.getSource('google-hybrid-hd')) {
           map.addSource('google-hybrid-hd', {
             type: 'raster',
@@ -1439,8 +1516,8 @@
               'https://mt2.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
               'https://mt3.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
             ],
-            tileSize: 256,
-            maxzoom: 20,
+            tileSize: 512,
+            maxzoom: 19,
           });
         }
 
@@ -1453,8 +1530,8 @@
               'https://mt2.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
               'https://mt3.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
             ],
-            tileSize: 256,
-            maxzoom: 20,
+            tileSize: 512,
+            maxzoom: 19,
           });
         }
 
@@ -1477,13 +1554,38 @@
           }
         }
 
+        if (!map.getLayer('esri-sat-fallback-layer')) {
+          map.addLayer(
+            {
+              id: 'esri-sat-fallback-layer',
+              type: 'raster',
+              source: 'esri-sat-fallback',
+              paint: { 'raster-opacity': 1.0, 'raster-fade-duration': 120 },
+            },
+            building3dId || undefined
+          );
+        }
+
         if (!map.getLayer('google-hybrid-layer')) {
           map.addLayer(
             {
               id: 'google-hybrid-layer',
               type: 'raster',
               source: 'google-hybrid-hd',
-              paint: { 'raster-opacity': 1.0, 'raster-resampling': 'linear' },
+              paint: { 'raster-opacity': 1.0, 'raster-resampling': 'linear', 'raster-fade-duration': 140 },
+            },
+            building3dId || undefined
+          );
+        }
+
+        if (!map.getLayer('osm-streets-fallback-layer')) {
+          map.addLayer(
+            {
+              id: 'osm-streets-fallback-layer',
+              type: 'raster',
+              source: 'osm-streets-fallback',
+              layout: { visibility: 'none' },
+              paint: { 'raster-opacity': 1.0, 'raster-fade-duration': 120 },
             },
             building3dId || undefined
           );
@@ -1496,7 +1598,7 @@
               type: 'raster',
               source: 'google-streets-hd',
               layout: { visibility: 'none' },
-              paint: { 'raster-opacity': 1.0, 'raster-resampling': 'linear' },
+              paint: { 'raster-opacity': 1.0, 'raster-resampling': 'linear', 'raster-fade-duration': 140 },
             },
             building3dId || undefined
           );
@@ -2099,10 +2201,12 @@
             showToast('📍 ' + target.name + ' • ~' + meters + ' m (Çevrimdışı rota)');
           });
 
+        disableTerrainNow();
         map.flyTo({
           center: [(userLoc.lon + target.lon) / 2, (userLoc.lat + target.lat) / 2],
           zoom: 16.0,
           pitch: is3DTilt ? 45 : 0,
+          bearing: 0,
           speed: 1.4,
         });
       }
@@ -2153,6 +2257,16 @@
         const showHybrid = mode === 'satellite' || mode === 'dark';
         const showStreet = mode === 'street';
 
+        if (map.getLayer('esri-sat-fallback-layer')) {
+          map.setLayoutProperty('esri-sat-fallback-layer', 'visibility', showHybrid ? 'visible' : 'none');
+          if (mode === 'dark') {
+            map.setPaintProperty('esri-sat-fallback-layer', 'raster-brightness-max', 0.34);
+            map.setPaintProperty('esri-sat-fallback-layer', 'raster-saturation', -0.58);
+          } else {
+            map.setPaintProperty('esri-sat-fallback-layer', 'raster-brightness-max', 1.0);
+            map.setPaintProperty('esri-sat-fallback-layer', 'raster-saturation', 0.06);
+          }
+        }
         if (map.getLayer('google-hybrid-layer')) {
           map.setLayoutProperty('google-hybrid-layer', 'visibility', showHybrid ? 'visible' : 'none');
           if (mode === 'dark') {
@@ -2164,6 +2278,9 @@
             map.setPaintProperty('google-hybrid-layer', 'raster-saturation', 0.08);
             map.setPaintProperty('google-hybrid-layer', 'raster-contrast', 0.06);
           }
+        }
+        if (map.getLayer('osm-streets-fallback-layer')) {
+          map.setLayoutProperty('osm-streets-fallback-layer', 'visibility', showStreet ? 'visible' : 'none');
         }
         if (map.getLayer('google-streets-layer')) {
           map.setLayoutProperty('google-streets-layer', 'visibility', showStreet ? 'visible' : 'none');
@@ -2288,12 +2405,16 @@
           startWaveSimulation(eq);
         }
 
+        const targetZoom = zoomLevel || 12.2;
+        if (targetZoom >= 13.5) {
+          disableTerrainNow();
+        }
         map.flyTo({
           center: [eq.lon, eq.lat],
-          zoom: zoomLevel || 12.2,
+          zoom: targetZoom,
           pitch: is3DTilt ? 52 : 0,
           bearing: 0,
-          speed: 1.4,
+          speed: 1.5,
           essential: true,
         });
 
@@ -2306,10 +2427,11 @@
         document.getElementById('btn-orbit').classList.remove('active');
         tryFetchFreshGps(true);
         refreshUserMarker();
+        disableTerrainNow();
 
         map.flyTo({
           center: [userLoc.lon, userLoc.lat],
-          zoom: userLoc.isGps ? 17.4 : 13.8,
+          zoom: userLoc.isGps ? 17.0 : 13.8,
           pitch: is3DTilt ? 48 : 0,
           bearing: 0,
           speed: 1.5,
@@ -2344,9 +2466,13 @@
           .setLngLat([item.lon, item.lat])
           .addTo(map);
 
+        const targetZoom = item.zoom || 17.0;
+        if (targetZoom >= 13.5) {
+          disableTerrainNow();
+        }
         map.flyTo({
           center: [item.lon, item.lat],
-          zoom: item.zoom || 17.4,
+          zoom: targetZoom,
           pitch: is3DTilt ? 50 : 0,
           bearing: 0,
           speed: 1.5,
@@ -2722,7 +2848,7 @@
           renderSeismographStrip();
         }
         const now = performance.now();
-        if (styleReady && map && map.getSource('user-compass-cone') && now - lastConeUpdateMs > 140) {
+        if (styleReady && map && !map.isMoving() && map.getSource('user-compass-cone') && now - lastConeUpdateMs > 180) {
           lastConeUpdateMs = now;
           map.getSource('user-compass-cone').setData(buildCompassConeGeoJson(liveHeadingDeg));
         }
@@ -2832,7 +2958,7 @@
         if (showDepthPanel) {
           renderDepthCrossSection(now);
         }
-        if (styleReady && showFaults && map && now - lastFaultAnimMs > 120) {
+        if (styleReady && showFaults && map && !map.isMoving() && now - lastFaultAnimMs > 180) {
           lastFaultAnimMs = now;
           const glowOp = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(now * 0.004));
           try {
@@ -3300,6 +3426,7 @@
         show3DBuildings = !show3DBuildings;
         update3DBuildingsVisibility();
         if (show3DBuildings) {
+          disableTerrainNow();
           is3DTilt = true;
           document.getElementById('btn-tilt').classList.add('active');
           map.easeTo({ pitch: 58, bearing: 0, zoom: Math.max(map.getZoom(), 15.6), duration: 550 });
@@ -3333,9 +3460,12 @@
       });
       document.getElementById('btn-fly-buildings').addEventListener('click', function () {
         stopTimelapse(true);
+        tileRetryAttempt = 0;
+        disableTerrainNow();
         if (focusedEq) {
-          focusEarthquake(focusedEq, 17.8);
+          focusEarthquake(focusedEq, 17.2);
           setDockOpen(false);
+          showToast('🔎 HD bina & sokak yakınlaştırması yüklendi');
         }
       });
       document.getElementById('btn-turkey').addEventListener('click', function () {
