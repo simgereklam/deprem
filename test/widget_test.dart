@@ -364,6 +364,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('72 Saatlik Afet Pil Tasarrufu Modu'), findsOneWidget);
     expect(find.text('Otonom Butonsuz Canlı Harita Modu'), findsOneWidget);
+    expect(find.text('İlk Açılışta Tam Ekran Canlı Harita'), findsOneWidget);
     expect(find.text('Şiddetli Sarsıntıda Otomatik Enkaz Kontrolü'), findsOneWidget);
     expect(find.text('Deprem Sinyalinde Bölge Canlı Kamerasına Otomatik Bağlan'), findsOneWidget);
   });

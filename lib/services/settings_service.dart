@@ -7,7 +7,7 @@ import 'weather_service.dart';
 /// Kullanıcı ayarlarını, buluşma planını, SKT tarihlerini, Aile Ağı kodunu ve Hissettim günlüğünü cihazda saklar.
 class SettingsService {
   static const _kProvider = 'radar_provider';
-  static const _kMinMag = 'radar_min_mag';
+  static const _kMinMag = 'radar_min_mag_v2';
   static const _kAlarmThreshold = 'radar_alarm_threshold';
   static const _kRefreshSeconds = 'radar_refresh_seconds';
   static const _kSelectedCity = 'radar_selected_city';
@@ -32,6 +32,7 @@ class SettingsService {
   static const _kLockscreenMedical = 'radar_lockscreen_medical';
   static const _kDisasterBattery = 'radar_disaster_battery';
   static const _kAutoPilotMap = 'radar_auto_pilot_map';
+  static const _kAutoOpenFullscreen = 'radar_auto_open_fullscreen';
   static const _kAutoRubbleShake = 'radar_auto_rubble_shake';
   static const _kResidenceFloorNote = 'radar_residence_floor_note';
   static const _kLastGpsMs = 'radar_last_gps_ms';
@@ -123,7 +124,7 @@ class SettingsService {
 
       return AppSettings(
         provider: EarthquakeProvider.fromKey(prefs.getString(_kProvider)),
-        minDisplayMagnitude: prefs.getDouble(_kMinMag) ?? 3.0,
+        minDisplayMagnitude: prefs.getDouble(_kMinMag) ?? 0.0,
         alarmThreshold: prefs.getDouble(_kAlarmThreshold) ?? 4.5,
         refreshSeconds: prefs.getInt(_kRefreshSeconds) ?? 15,
         selectedCityName: prefs.getString(_kSelectedCity) ?? 'İstanbul',
@@ -148,6 +149,7 @@ class SettingsService {
         lockscreenMedicalCardEnabled: prefs.getBool(_kLockscreenMedical) ?? false,
         disasterBatteryMode: prefs.getBool(_kDisasterBattery) ?? false,
         autoPilotMapEnabled: prefs.getBool(_kAutoPilotMap) ?? true,
+        autoOpenFullscreenMap: prefs.getBool(_kAutoOpenFullscreen) ?? true,
         autoRubbleOnHeavyShake: prefs.getBool(_kAutoRubbleShake) ?? true,
         residenceFloorNote: prefs.getString(_kResidenceFloorNote) ?? '',
         lastGpsTimestampUtc: lastGpsMs != null
@@ -221,6 +223,7 @@ class SettingsService {
         prefs.setBool(_kLockscreenMedical, settings.lockscreenMedicalCardEnabled),
         prefs.setBool(_kDisasterBattery, settings.disasterBatteryMode),
         prefs.setBool(_kAutoPilotMap, settings.autoPilotMapEnabled),
+        prefs.setBool(_kAutoOpenFullscreen, settings.autoOpenFullscreenMap),
         prefs.setBool(_kAutoRubbleShake, settings.autoRubbleOnHeavyShake),
         prefs.setString(_kResidenceFloorNote, settings.residenceFloorNote),
         if (settings.lastGpsTimestampUtc != null)

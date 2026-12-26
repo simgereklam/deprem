@@ -33,13 +33,43 @@
       display: none !important;
     }
 
-    /* Canlı Nabız Atan Deprem İşaretçileri */
+    /* Canlı Nabız Atan Deprem İşaretçileri & Belirgin Merkez Üssü Hedef İşareti */
     .eq-marker {
       position: relative;
       display: flex;
       flex-direction: column;
       align-items: center;
       cursor: pointer;
+      z-index: 10;
+    }
+
+    .eq-marker.focused {
+      z-index: 999 !important;
+    }
+
+    .eq-crosshair {
+      display: none;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      border: 2.5px dashed rgba(255, 224, 102, 0.95);
+      box-shadow: 0 0 20px rgba(255, 30, 86, 0.72), inset 0 0 14px rgba(255, 30, 86, 0.45);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      animation: crosshairSpin 7s linear infinite;
+    }
+
+    .eq-marker.focused .eq-crosshair {
+      display: block;
+    }
+
+    @keyframes crosshairSpin {
+      0%   { transform: translate(-50%, -50%) rotate(0deg) scale(0.96); }
+      50%  { transform: translate(-50%, -50%) rotate(180deg) scale(1.06); }
+      100% { transform: translate(-50%, -50%) rotate(360deg) scale(0.96); }
     }
 
     .eq-pulse {
@@ -49,16 +79,20 @@
       border-radius: 50%;
       transform: translate(-50%, -50%);
       pointer-events: none;
-      animation: shockwave 2.2s ease-out infinite;
+      animation: shockwave 2.1s ease-out infinite;
     }
 
     .eq-pulse-2 {
-      animation-delay: 1.1s;
+      animation-delay: 0.7s;
+    }
+
+    .eq-pulse-3 {
+      animation-delay: 1.4s;
     }
 
     @keyframes shockwave {
-      0%   { width: 22px; height: 22px; opacity: 0.92; border-width: 2.5px; }
-      100% { width: 92px; height: 92px; opacity: 0.0; border-width: 1px; }
+      0%   { width: 26px; height: 26px; opacity: 0.96; border-width: 3px; }
+      100% { width: 124px; height: 124px; opacity: 0.0; border-width: 1px; }
     }
 
     .eq-dot {
@@ -69,30 +103,43 @@
       align-items: center;
       justify-content: center;
       font-weight: 900;
-      border: 2px solid rgba(255, 255, 255, 0.92);
+      border: 2px solid rgba(255, 255, 255, 0.94);
       box-shadow: 0 3px 14px rgba(0, 0, 0, 0.65);
       transition: transform 0.16s ease;
     }
 
     .eq-marker.focused .eq-dot {
-      transform: scale(1.18);
-      box-shadow: 0 0 18px rgba(255, 255, 255, 0.85);
+      width: 46px !important;
+      height: 46px !important;
+      font-size: 15px !important;
+      color: #ffffff !important;
+      background: radial-gradient(circle at 35% 30%, #ff6b81 0%, #ff1e56 58%, #9f1239 100%) !important;
+      border: 3px solid #ffffff !important;
+      box-shadow: 0 0 28px rgba(255, 30, 86, 0.95), 0 0 12px rgba(255, 214, 102, 0.95) !important;
+      animation: coreBeat 1.25s ease-in-out infinite;
+    }
+
+    @keyframes coreBeat {
+      0%, 100% { transform: scale(1.0); }
+      50%      { transform: scale(1.13); }
     }
 
     .eq-tag {
       position: absolute;
-      bottom: calc(100% + 5px);
+      bottom: calc(100% + 16px);
       white-space: nowrap;
-      max-width: 210px;
+      max-width: 260px;
       overflow: hidden;
       text-overflow: ellipsis;
-      background: rgba(6, 12, 22, 0.92);
-      border: 1.2px solid rgba(255, 255, 255, 0.45);
-      border-radius: 7px;
-      padding: 2px 7px;
-      font-size: 10px;
-      font-weight: 800;
+      background: rgba(18, 4, 10, 0.94);
+      border: 1.8px solid #ff3b5c;
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.4px;
       color: #ffffff;
+      box-shadow: 0 4px 18px rgba(255, 30, 86, 0.55);
       pointer-events: none;
     }
 
@@ -706,6 +753,10 @@
       backdrop-filter: blur(8px);
     }
 
+    #seismo-strip-wrap.hidden {
+      display: none !important;
+    }
+
     #seismo-canvas {
       flex: 1;
       height: 18px;
@@ -1006,7 +1057,7 @@
         <button id="btn-shelters" class="ctrl-btn active" type="button">🏥 Toplanma & Rota</button>
         <button id="btn-measure" class="ctrl-btn cyan" type="button">📏 Ölç</button>
         <button id="btn-history" class="ctrl-btn amber" type="button">📜 Tarihsel</button>
-        <button id="btn-pillars" class="ctrl-btn amber active" type="button">📊 3D Sütun</button>
+        <button id="btn-pillars" class="ctrl-btn amber" type="button">📊 3D Sütun</button>
         <button id="btn-heatmap" class="ctrl-btn red" type="button">🌡️ Isı Haritası</button>
         <button id="btn-depth" class="ctrl-btn cyan" type="button">🌋 Yeraltı Kesit</button>
         <button id="btn-terrain" class="ctrl-btn active" type="button">⛰️ 3D Arazi</button>
@@ -1076,7 +1127,7 @@
       let showFaults = payload.showFaultLines !== false;
       let showMmiRings = true;
       let showShelters = true;
-      let showPillars = true;
+      let showPillars = false;
       let showHeatmap = false;
       let showTerrain3D = true;
       let showDepthPanel = false;
@@ -1468,7 +1519,7 @@
       const initialZoom = startAtRoute
         ? 16.4
         : startAtEqAuto
-        ? 13.4
+        ? 10.6
         : startAtGps
         ? (userLoc.isGps ? 16.5 : 12.2)
         : 6.2;
@@ -2350,38 +2401,52 @@
         }
       }
 
+      function estimateEpicenterMmiLabel(mag, depthKm) {
+        const mmi = Math.max(2.0, Math.min(9.5, 1.55 * mag - 0.85 * Math.log10(Math.max(4.0, depthKm)) + 0.6));
+        if (mmi >= 8.0) return 'MMI VIII (Çok Şiddetli)';
+        if (mmi >= 7.0) return 'MMI VII (Şiddetli)';
+        if (mmi >= 6.0) return 'MMI VI (Kuvvetli)';
+        if (mmi >= 5.0) return 'MMI V (Orta-Kuvvetli)';
+        if (mmi >= 4.0) return 'MMI IV (Hissedilen)';
+        if (mmi >= 3.0) return 'MMI III (Hafif)';
+        return 'MMI II (Çok Hafif)';
+      }
+
       function updateWaveTick(now) {
         if (!waveActive || !waveEq || !styleReady || !map.getSource('ps-waves')) return;
         const elapsedSec = (now - waveStartMs) / 1000.0;
+        const mag = Number(waveEq.mag) || 3.0;
         const distKm = haversineKm(waveEq.lat, waveEq.lon, userLoc.lat, userLoc.lon);
         const depth = Math.max(2, Number(waveEq.depth) || 7.0);
         const hypoKm = Math.sqrt(distKm * distKm + depth * depth);
-        const maxDuration = Math.min(45, Math.max(18, hypoKm / 3.5 + 4));
+        const feltRadiusKm = Math.max(18, Math.min(340, Math.round(Math.pow(10, 0.45 * (mag - 2.6)) * 24.0)));
+        const maxCycleSec = Math.max(10, Math.min(24, feltRadiusKm / 3.5 + 3));
 
-        // Döngü halinde canlı oynat
-        const simSec = elapsedSec % maxDuration;
+        // Etki alanında sürekli canlı yayılan P ve S dalgası simülasyonu
+        const simSec = elapsedSec % maxCycleSec;
         const pRadiusKm = simSec * 6.0;
         const sRadiusKm = simSec * 3.5;
 
-        const pRemain = Math.max(0, Math.ceil((hypoKm / 6.0) - simSec));
-        const sRemain = Math.max(0, Math.ceil((hypoKm / 3.5) - simSec));
+        const pArrivalSec = Math.max(1, Math.round(hypoKm / 6.0));
+        const sArrivalSec = Math.max(2, Math.round(hypoKm / 3.5));
+        const mmiText = estimateEpicenterMmiLabel(mag, depth);
         waveBannerEl.textContent =
-          '🌊 P Dalgası (6 km/sn): ' + (pRemain > 0 ? pRemain + ' sn' : 'ULAŞTI') +
-          '  •  Yıkıcı S Dalgası (3.5 km/sn): ' + (sRemain > 0 ? sRemain + ' sn' : 'ULAŞTI') +
-          '  (' + Math.round(distKm) + ' km)';
+          '🎯 ETKİ SİMÜLASYONU • ' + mmiText +
+          ' • Etki Alanı: ~' + feltRadiusKm + ' km' +
+          ' • 🔵 P: ' + pArrivalSec + 'sn  🔴 S: ' + sArrivalSec + 'sn (' + Math.round(distKm) + ' km)';
 
         map.getSource('ps-waves').setData({
           type: 'FeatureCollection',
           features: [
             {
               type: 'Feature',
-              properties: { color: '#38bdf8', fillOpacity: 0.06, lineWidth: 2.6 },
-              geometry: { type: 'Polygon', coordinates: makeGeoCircle(waveEq.lon, waveEq.lat, Math.max(0.5, pRadiusKm), 60) }
+              properties: { color: '#38bdf8', fillOpacity: 0.08, lineWidth: 2.8 },
+              geometry: { type: 'Polygon', coordinates: makeGeoCircle(waveEq.lon, waveEq.lat, Math.max(0.6, pRadiusKm), 60) }
             },
             {
               type: 'Feature',
-              properties: { color: '#ff1e56', fillOpacity: 0.14, lineWidth: 3.4 },
-              geometry: { type: 'Polygon', coordinates: makeGeoCircle(waveEq.lon, waveEq.lat, Math.max(0.3, sRadiusKm), 56) }
+              properties: { color: '#ff1e56', fillOpacity: 0.17, lineWidth: 3.8 },
+              geometry: { type: 'Polygon', coordinates: makeGeoCircle(waveEq.lon, waveEq.lat, Math.max(0.4, sRadiusKm), 56) }
             }
           ]
         });
@@ -2641,24 +2706,27 @@
         for (let i = earthquakes.length - 1; i >= 0; i--) {
           const eq = earthquakes[i];
           const color = colorForMag(eq.mag);
-          const size = eq.mag >= 5.0 ? 36 : eq.mag >= 4.0 ? 31 : eq.mag >= 3.0 ? 26 : 22;
-          const isPulse = i === 0 || eq.mag >= alarmThreshold || (focusedEq && focusedEq.id === eq.id);
+          const size = eq.mag >= 5.0 ? 36 : eq.mag >= 4.0 ? 31 : eq.mag >= 3.0 ? 27 : 24;
+          const isFocused = Boolean(focusedEq && focusedEq.id === eq.id);
+          const isPulse = i === 0 || eq.mag >= alarmThreshold || isFocused;
 
           const el = document.createElement('div');
-          el.className = 'eq-marker' + (focusedEq && focusedEq.id === eq.id ? ' focused' : '');
+          el.className = 'eq-marker' + (isFocused ? ' focused' : '');
 
-          let html = '';
+          let html = '<div class="eq-crosshair"></div>';
           if (isPulse) {
-            html += '<div class="eq-pulse" style="border: 2.5px solid ' + color + ';"></div>';
-            html += '<div class="eq-pulse eq-pulse-2" style="border: 2px solid ' + color + ';"></div>';
+            html += '<div class="eq-pulse" style="border: 3px solid ' + (isFocused ? '#ff1e56' : color) + ';"></div>';
+            html += '<div class="eq-pulse eq-pulse-2" style="border: 2.4px solid ' + (isFocused ? '#ffb020' : color) + ';"></div>';
+            html += '<div class="eq-pulse eq-pulse-3" style="border: 2px solid #38bdf8;"></div>';
           }
-          html += '<div class="eq-tag" style="display:' + (focusedEq && focusedEq.id === eq.id ? 'block' : 'none') + '; border-color:' + color + ';">' + escapeHtml(eq.title) + '</div>';
-          html += '<div class="eq-dot" style="width:' + size + 'px;height:' + size + 'px;background:' + color + ';color:' + (eq.mag >= 4.0 ? '#fff' : '#05080f') + ';font-size:' + (size >= 31 ? '11.5px' : '9.5px') + ';">' + Number(eq.mag).toFixed(1) + '</div>';
+          html += '<div class="eq-tag" style="display:' + (isFocused ? 'block' : 'none') + '; border-color:' + (isFocused ? '#ff3b5c' : color) + ';">🎯 MERKEZ ÜSSÜ • M ' + Number(eq.mag).toFixed(1) + ' • ' + escapeHtml(eq.title) + '</div>';
+          html += '<div class="eq-dot" style="width:' + size + 'px;height:' + size + 'px;background:' + color + ';color:' + (eq.mag >= 4.0 ? '#fff' : '#05080f') + ';font-size:' + (size >= 31 ? '11.5px' : '10px') + ';">' + Number(eq.mag).toFixed(1) + '</div>';
           el.innerHTML = html;
 
           el.addEventListener('click', function (ev) {
             ev.stopPropagation();
-            focusEarthquake(eq, 11.4);
+            focusEarthquake(eq, 10.6);
+            startWaveSimulation(eq);
             setDockOpen(false);
             showEqTapCard(eq);
           });
@@ -2690,11 +2758,9 @@
         if (styleReady && map.getSource('mmi-rings')) {
           map.getSource('mmi-rings').setData(buildMmiRingsGeoJson());
         }
-        if (waveActive) {
-          startWaveSimulation(eq);
-        }
+        startWaveSimulation(eq);
 
-        const targetZoom = zoomLevel || 12.2;
+        const targetZoom = zoomLevel || 10.6;
         if (targetZoom >= 13.5) {
           disableTerrainNow();
         }

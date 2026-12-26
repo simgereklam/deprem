@@ -116,6 +116,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   bool _alertDialogOpen = false;
   bool _rubbleCockpitOpen = false;
   bool _safetyCheckinOpen = false;
+  bool _hasAutoOpenedFullscreen = false;
   int _heavyShakeStreak = 0;
   DateTime? _lastHeavyShakeTriggerUtc;
 
@@ -674,6 +675,18 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             (_focusedEarthquake == null || topEq.id != prevTopId)) {
           _focusEarthquakeOnMap(topEq);
         }
+      }
+
+      if (!_hasAutoOpenedFullscreen &&
+          _settings.autoOpenFullscreenMap &&
+          widget.enableNetworkTiles) {
+        _hasAutoOpenedFullscreen = true;
+        final focusTarget = result.earthquakes.isNotEmpty ? result.earthquakes.first : null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            unawaited(_openFullScreenLandscapeMap(focus: focusTarget));
+          }
+        });
       }
 
       if (alarmCandidate != null) {
@@ -1660,12 +1673,19 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       builder: (context, orientation) {
         final isLandscape = orientation == Orientation.landscape;
 
+        final mapEarthquakes = <Earthquake>[
+          if (_focusedEarthquake != null &&
+              !filtered.any((e) => e.id == _focusedEarthquake!.id))
+            _focusedEarthquake!,
+          ...filtered,
+        ];
+
         final mapWidget = AnimatedBuilder(
           animation: _radarController,
           builder: (context, _) {
             return SeismicMapView(
               mapController: _mapController,
-              earthquakes: filtered,
+              earthquakes: mapEarthquakes,
               selectedCity: selectedCity,
               userLat: _settings.hasLiveGps ? _settings.gpsLat : null,
               userLon: _settings.hasLiveGps ? _settings.gpsLon : null,
@@ -1883,12 +1903,15 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           );
         }
 
+        final portraitMapHeight =
+            (MediaQuery.sizeOf(context).height * 0.52).clamp(320.0, 480.0);
+
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
               child: SizedBox(
-                height: _settings.autoPilotMapEnabled ? 320 : 280,
+                height: _settings.autoPilotMapEnabled ? portraitMapHeight : 290,
                 width: double.infinity,
                 child: mapWidget,
               ),

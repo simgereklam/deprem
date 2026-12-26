@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -48,7 +49,7 @@ class SeismicMapView extends StatelessWidget {
 
   static const LatLng turkeyCenter = LatLng(39.05, 35.25);
   static const double turkeyDefaultZoom = 5.45;
-  static const double pinpointZoom = 13.8;
+  static const double pinpointZoom = 10.6;
 
   static final NetworkTileProvider _browserTileProvider = NetworkTileProvider(
     headers: const {
@@ -308,6 +309,59 @@ class SeismicMapView extends StatelessWidget {
     final circles = <CircleMarker>[];
     if (earthquakes.isEmpty) return circles;
 
+    // 1. Odaklanan deprem için gerçek kilometrik 3 Kademeli MMI Etki Simülasyonu + Canlı P/S Dalga Cephesi
+    final target = focusedEarthquake ?? earthquakes.first;
+    final targetPt = LatLng(target.latitude, target.longitude);
+    final baseScale = math.pow(10, 0.45 * (target.magnitude - 2.6)).toDouble();
+    final rStrongM = (baseScale * 4.5 - target.depthKm * 0.15).clamp(3.0, 80.0) * 1000.0;
+    final rModerateM = (baseScale * 11.5).clamp(8.0, 180.0) * 1000.0;
+    final rLightM = (baseScale * 24.0).clamp(16.0, 340.0) * 1000.0;
+
+    // Dış (Sarı), Orta (Turuncu), Merkez (Kırmızı) etki alanları
+    circles.addAll([
+      CircleMarker(
+        point: targetPt,
+        radius: rLightM,
+        useRadiusInMeter: true,
+        color: RadarColors.warningAmber.withValues(alpha: 0.08),
+        borderColor: RadarColors.warningAmber.withValues(alpha: 0.52),
+        borderStrokeWidth: 1.4,
+      ),
+      CircleMarker(
+        point: targetPt,
+        radius: rModerateM,
+        useRadiusInMeter: true,
+        color: const Color(0xFFFF5A36).withValues(alpha: 0.13),
+        borderColor: const Color(0xFFFF5A36).withValues(alpha: 0.68),
+        borderStrokeWidth: 1.8,
+      ),
+      CircleMarker(
+        point: targetPt,
+        radius: rStrongM,
+        useRadiusInMeter: true,
+        color: RadarColors.criticalRed.withValues(alpha: 0.22),
+        borderColor: RadarColors.criticalRed.withValues(alpha: 0.90),
+        borderStrokeWidth: 2.2,
+      ),
+      // Canlı genişleyen P-Dalgası (Mavi) ve Yıkıcı S-Dalgası (Kırmızı) simülasyon halkaları
+      CircleMarker(
+        point: targetPt,
+        radius: rLightM * animationValue.clamp(0.05, 1.0),
+        useRadiusInMeter: true,
+        color: RadarColors.infoCyan.withValues(alpha: (1.0 - animationValue) * 0.08),
+        borderColor: RadarColors.infoCyan.withValues(alpha: (1.0 - animationValue) * 0.92),
+        borderStrokeWidth: 2.4,
+      ),
+      CircleMarker(
+        point: targetPt,
+        radius: rModerateM * animationValue.clamp(0.04, 1.0),
+        useRadiusInMeter: true,
+        color: RadarColors.criticalRed.withValues(alpha: (1.0 - animationValue) * 0.16),
+        borderColor: RadarColors.criticalRed.withValues(alpha: (1.0 - animationValue) * 0.95),
+        borderStrokeWidth: 2.8,
+      ),
+    ]);
+
     final pulseTargets = <Earthquake>{
       earthquakes.first,
       if (focusedEarthquake != null) focusedEarthquake!,
@@ -315,9 +369,10 @@ class SeismicMapView extends StatelessWidget {
     };
 
     for (final eq in pulseTargets) {
-      final color = RadarColors.forMagnitude(eq.magnitude);
-      final baseRadius = 14.0 + eq.magnitude * 3.5;
-      final waveRadius = baseRadius + 38.0 * animationValue;
+      final isMain = eq.id == target.id;
+      final color = isMain ? RadarColors.criticalRed : RadarColors.forMagnitude(eq.magnitude);
+      final baseRadius = isMain ? 24.0 : (14.0 + eq.magnitude * 3.5);
+      final waveRadius = baseRadius + (isMain ? 52.0 : 38.0) * animationValue;
       final alpha = (1.0 - animationValue).clamp(0.0, 1.0);
 
       circles.add(
@@ -325,9 +380,9 @@ class SeismicMapView extends StatelessWidget {
           point: LatLng(eq.latitude, eq.longitude),
           radius: waveRadius,
           useRadiusInMeter: false,
-          color: color.withValues(alpha: alpha * 0.14),
-          borderColor: color.withValues(alpha: alpha * 0.9),
-          borderStrokeWidth: 2.0,
+          color: color.withValues(alpha: alpha * (isMain ? 0.20 : 0.14)),
+          borderColor: color.withValues(alpha: alpha * 0.95),
+          borderStrokeWidth: isMain ? 2.6 : 2.0,
         ),
       );
     }
@@ -389,18 +444,25 @@ class SeismicMapView extends StatelessWidget {
       ),
     );
 
-    // Deprem işaretçileri (eskiden yeniye çizilir, en son / odaklanan üstte kalır)
-    for (var i = earthquakes.length - 1; i >= 0; i--) {
-      final eq = earthquakes[i];
-      final isFocused = focusedEarthquake?.id == eq.id;
-      final color = RadarColors.forMagnitude(eq.magnitude);
-      final size = _markerSize(eq.magnitude, isFocused: isFocused);
+    // Deprem işaretçileri (odaklanan merkez üssü en son çizilerek daima en üstte görünür)
+    final focusedId = focusedEarthquake?.id ?? (earthquakes.isNotEmpty ? earthquakes.first.id : null);
+    final ordered = <Earthquake>[
+      for (var i = earthquakes.length - 1; i >= 0; i--)
+        if (earthquakes[i].id != focusedId) earthquakes[i],
+      for (final eq in earthquakes)
+        if (eq.id == focusedId) eq,
+    ];
+
+    for (final eq in ordered) {
+      final isFocused = eq.id == focusedId;
+      final color = isFocused ? RadarColors.criticalRed : RadarColors.forMagnitude(eq.magnitude);
+      final size = isFocused ? 44.0 : _markerSize(eq.magnitude, isFocused: false);
 
       markers.add(
         Marker(
           point: LatLng(eq.latitude, eq.longitude),
-          width: isFocused ? 150 : size + 8,
-          height: isFocused ? size + 30 : size + 8,
+          width: isFocused ? 200 : size + 8,
+          height: isFocused ? size + 44 : size + 8,
           alignment: Alignment.center,
           child: GestureDetector(
             onTap: () => onEarthquakeTap?.call(eq),
@@ -409,51 +471,92 @@ class SeismicMapView extends StatelessWidget {
               children: [
                 if (isFocused)
                   Container(
-                    margin: const EdgeInsets.only(bottom: 3),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    margin: const EdgeInsets.only(bottom: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                     decoration: BoxDecoration(
-                      color: RadarColors.background.withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: color, width: 1.3),
+                      color: const Color(0xEE18040B),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: RadarColors.criticalRed, width: 1.6),
+                      boxShadow: [
+                        BoxShadow(
+                          color: RadarColors.criticalRed.withValues(alpha: 0.65),
+                          blurRadius: 10,
+                        ),
+                      ],
                     ),
-                    child: Text(
-                      eq.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.gps_fixed_rounded,
+                          size: 11,
+                          color: RadarColors.warningAmber,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            eq.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: isFocused ? 0.96 : 0.88),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isFocused ? Colors.white : Colors.black.withValues(alpha: 0.6),
-                      width: isFocused ? 2.4 : 1.5,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: color.withValues(alpha: 0.65),
-                        blurRadius: isFocused ? 12 : 6,
-                        spreadRadius: isFocused ? 2 : 0,
-                      ),
-                    ],
-                  ),
+                Stack(
                   alignment: Alignment.center,
-                  child: Text(
-                    eq.magnitude.toStringAsFixed(1),
-                    style: TextStyle(
-                      fontSize: size >= 34 ? 11.5 : 9.5,
-                      fontWeight: FontWeight.w900,
-                      color: eq.magnitude >= 4.0 ? Colors.white : Colors.black,
+                  children: [
+                    if (isFocused)
+                      Container(
+                        width: size + 16,
+                        height: size + 16,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: RadarColors.warningAmber.withValues(alpha: 0.9),
+                            width: 2.0,
+                          ),
+                        ),
+                      ),
+                    Container(
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        gradient: isFocused
+                            ? const RadialGradient(
+                                colors: [Color(0xFFFF6B81), Color(0xFFFF1E56), Color(0xFF9F1239)],
+                              )
+                            : null,
+                        color: isFocused ? null : color.withValues(alpha: 0.90),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isFocused ? Colors.white : Colors.black.withValues(alpha: 0.65),
+                          width: isFocused ? 2.8 : 1.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: color.withValues(alpha: isFocused ? 0.90 : 0.65),
+                            blurRadius: isFocused ? 18 : 6,
+                            spreadRadius: isFocused ? 3 : 0,
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        eq.magnitude.toStringAsFixed(1),
+                        style: TextStyle(
+                          fontSize: isFocused ? 14.5 : (size >= 34 ? 11.5 : 9.5),
+                          fontWeight: FontWeight.w900,
+                          color: (isFocused || eq.magnitude >= 4.0) ? Colors.white : Colors.black,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),

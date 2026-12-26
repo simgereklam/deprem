@@ -267,6 +267,16 @@ class SettingsTab extends StatelessWidget {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                title: const Text('İlk Açılışta Tam Ekran Canlı Harita'),
+                subtitle: const Text(
+                  'Uygulama açılır açılmaz tam ekran Türkiye haritası ve canlı etki simülasyonu otomatik başlar',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.autoOpenFullscreenMap,
+                onChanged: (v) => onChanged(settings.copyWith(autoOpenFullscreenMap: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 title: const Text('Şiddetli Sarsıntıda Otomatik Enkaz Kontrolü'),
                 subtitle: const Text(
                   'Cihazda ≥ 0.38g şiddetli sarsıntı algılanırsa "İyi misin?" sayacını açar; yanıt yoksa Göçük SOS başlar',

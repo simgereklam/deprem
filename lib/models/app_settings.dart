@@ -257,6 +257,7 @@ class AppSettings {
   final bool lockscreenMedicalCardEnabled;
   final bool disasterBatteryMode;
   final bool autoPilotMapEnabled;
+  final bool autoOpenFullscreenMap;
   final bool autoRubbleOnHeavyShake;
   final String residenceFloorNote;
   final DateTime? lastGpsTimestampUtc;
@@ -275,7 +276,7 @@ class AppSettings {
 
   const AppSettings({
     this.provider = EarthquakeProvider.allFast,
-    this.minDisplayMagnitude = 3.0,
+    this.minDisplayMagnitude = 0.0,
     this.alarmThreshold = 4.5,
     this.refreshSeconds = 15,
     this.selectedCityName = 'İstanbul',
@@ -300,6 +301,7 @@ class AppSettings {
     this.lockscreenMedicalCardEnabled = false,
     this.disasterBatteryMode = false,
     this.autoPilotMapEnabled = true,
+    this.autoOpenFullscreenMap = true,
     this.autoRubbleOnHeavyShake = true,
     this.residenceFloorNote = '',
     this.lastGpsTimestampUtc,
@@ -381,6 +383,7 @@ class AppSettings {
     bool? lockscreenMedicalCardEnabled,
     bool? disasterBatteryMode,
     bool? autoPilotMapEnabled,
+    bool? autoOpenFullscreenMap,
     bool? autoRubbleOnHeavyShake,
     String? residenceFloorNote,
     DateTime? lastGpsTimestampUtc,
@@ -425,6 +428,7 @@ class AppSettings {
           lockscreenMedicalCardEnabled ?? this.lockscreenMedicalCardEnabled,
       disasterBatteryMode: disasterBatteryMode ?? this.disasterBatteryMode,
       autoPilotMapEnabled: autoPilotMapEnabled ?? this.autoPilotMapEnabled,
+      autoOpenFullscreenMap: autoOpenFullscreenMap ?? this.autoOpenFullscreenMap,
       autoRubbleOnHeavyShake: autoRubbleOnHeavyShake ?? this.autoRubbleOnHeavyShake,
       residenceFloorNote: residenceFloorNote ?? this.residenceFloorNote,
       lastGpsTimestampUtc: lastGpsTimestampUtc ?? this.lastGpsTimestampUtc,
