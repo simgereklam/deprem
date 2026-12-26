@@ -245,6 +245,17 @@ void main() {
                 'time': '2026-12-21T15:10:00Z',
               },
             },
+            {
+              'id': '20261221_greece',
+              'properties': {
+                'mag': 5.4,
+                'depth': 10.0,
+                'lat': 35.20,
+                'lon': 25.10,
+                'flynn_region': 'CRETE, GREECE',
+                'time': '2026-12-22T09:50:00Z',
+              },
+            },
           ],
         });
         return http.Response.bytes(
@@ -295,9 +306,12 @@ void main() {
     expect(find.text('ANADOLU RADAR'), findsOneWidget);
     expect(find.text('Sındırgı (Balıkesir)'), findsOneWidget);
     expect(find.text('Alkasnak - Muradiye (Van)'), findsAtLeastNWidgets(2));
-    expect(find.text('3D Canlı Yatay'), findsOneWidget);
+    // Yurt dışı (Yunanistan / Girit) depremi kesinlikle filtrelenir
+    expect(find.text('CRETE, GREECE'), findsNothing);
+    // Ana harita ekranında fazlalık buton/filtre çubuğu bulunmaz; yalnızca tek GÖÇÜK SOS düğmesi vardır
+    expect(find.text('3D Canlı Yatay'), findsNothing);
+    expect(find.text('Yakınım <150km'), findsNothing);
     expect(find.text('GÖÇÜK SOS'), findsOneWidget);
-    expect(find.text('Yakınım <150km'), findsOneWidget);
 
     // Tek tıkla Göçük Altı Otonom Kurtarma Kokpiti açılır ve 72s sinyal + Akustik Dinleyici + 112/122/168 görünür
     await tester.tap(find.text('GÖÇÜK SOS'));

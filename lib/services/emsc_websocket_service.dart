@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../models/earthquake.dart';
+import 'earthquake_service.dart';
 
-/// EMSC SeismicPortal gerçek zamanlı WebSocket akışı (sıfır gecikmeli, API anahtarsız ve ücretsiz).
+/// EMSC SeismicPortal gerçek zamanlı WebSocket akışı (sıfır gecikmeli, API anahtarsız, yalnızca Türkiye).
 class EmscWebSocketService {
   static const String _wsUrl = 'wss://www.seismicportal.eu/standing_order/websocket';
 
@@ -62,11 +63,12 @@ class EmscWebSocketService {
       final parsed = Earthquake.tryFromEmscFeature(data);
       if (parsed == null) return;
 
-      // Yalnızca Türkiye ve yakın çevresi (35..43°K, 25..45.5°D)
-      if (parsed.latitude < 35.0 ||
-          parsed.latitude > 43.0 ||
-          parsed.longitude < 25.0 ||
-          parsed.longitude > 45.5) {
+      // Yalnızca Türkiye sınırları içindeki depremler
+      if (!EarthquakeService.isInsideTurkey(
+        parsed.latitude,
+        parsed.longitude,
+        parsed.title,
+      )) {
         return;
       }
 

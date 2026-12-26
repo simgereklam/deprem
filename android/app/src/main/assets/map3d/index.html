@@ -912,7 +912,7 @@
     <div id="wave-banner" class="hidden"></div>
     <div id="toast-msg" class="hidden"></div>
 
-    <!-- Deprem Üzerine Tıklayınca veya Yeni Depremde Otomatik Açılan Bilgi Kartı -->
+    <!-- Deprem Üzerine Tıklayınca veya Yeni Depremde Otomatik Açılan Sade Bilgi Kartı -->
     <div id="eq-tap-card" class="hidden">
       <div class="tap-card-top">
         <div id="tap-mag" class="tap-mag-box">4.5</div>
@@ -955,14 +955,14 @@
       <span id="seismo-readout">0.00g</span>
     </div>
 
-    <!-- Fısıltı İnceliğinde Otonom Alt Tutamaç + Tek Tık Göçük SOS -->
-    <div id="collapsed-bar">
-      <button id="dock-handle" class="mini-pill" type="button">
+    <!-- Ekranda fazlalık buton yok: yalnızca sağ altta ince SOS köprüsü -->
+    <div id="collapsed-bar" style="background:transparent;border:none;box-shadow:none;backdrop-filter:none;padding:0;margin-left:auto;">
+      <button id="dock-handle" class="mini-pill" type="button" style="display:none;">
         <span class="live-dot"></span>
-        <span id="handle-label">OTONOM CANLI • Menü ▲</span>
+        <span id="handle-label">OTONOM</span>
       </button>
-      <button id="btn-quick-sos" class="mini-pill sos-pill" type="button">🆘 GÖÇÜK SOS</button>
-      <button id="btn-align-pip" class="mini-pill" type="button" title="Video/PiP çakışmasını önlemek için sola yasla">◀</button>
+      <button id="btn-quick-sos" class="mini-pill sos-pill" type="button">🆘 SOS</button>
+      <button id="btn-align-pip" class="mini-pill" type="button" style="display:none;">◀</button>
     </div>
 
     <div id="bottom-dock" class="hidden">
@@ -1463,8 +1463,9 @@
         zoom: initialZoom,
         pitch: 0,
         bearing: 0,
-        minZoom: 4.5,
+        minZoom: 5.2,
         maxZoom: 20.0,
+        maxBounds: [[25.4, 35.6], [45.2, 42.4]],
         maxPitch: 75,
         maxParallelImageRequests: 24,
         fadeDuration: 120,
@@ -3097,7 +3098,19 @@
               const lon = Number(props.lon);
               const mag = Number(props.mag);
               if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(mag)) return;
-              if (lat < 34.5 || lat > 43.5 || lon < 24.5 || lon > 46.0) return;
+              if (lat < 35.80 || lat > 42.15 || lon < 25.65 || lon > 44.85) return;
+              if (lat < 36.45 && lon > 31.80 && lon < 35.50) return;
+              if (lat < 37.00 && lon > 42.30) return;
+              if (lat > 41.35 && lon > 41.60) return;
+              if (lat > 41.95 && lon < 28.00) return;
+              const rawReg = String(props.flynn_region || 'TÜRKİYE');
+              const upReg = rawReg.toUpperCase();
+              if (upReg.indexOf('TURKEY') === -1 && upReg.indexOf('TÜRKİYE') === -1) {
+                const foreignKw = ['GREECE', 'CRETE', 'DODECANESE', 'CYPRUS', 'SYRIA', 'IRAQ', 'IRAN', 'ARMENIA', 'GEORGIA', 'BULGARIA'];
+                for (let fk = 0; fk < foreignKw.length; fk++) {
+                  if (upReg.indexOf(foreignKw[fk]) !== -1) return;
+                }
+              }
               const dt = new Date(props.time || Date.now());
               const trH = String((dt.getUTCHours() + 3) % 24).padStart(2, '0');
               const trM = String(dt.getUTCMinutes()).padStart(2, '0');

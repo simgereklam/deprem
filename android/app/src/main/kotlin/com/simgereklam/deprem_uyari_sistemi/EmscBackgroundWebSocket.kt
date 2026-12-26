@@ -205,13 +205,22 @@ class EmscBackgroundWebSocket(
             val mag = props.optDouble("mag", Double.NaN)
             if (lat.isNaN() || lon.isNaN() || mag.isNaN()) return
 
-            // Yalnızca Türkiye ve yakın çevresi (35..43°K, 25..45.5°D)
-            if (lat < 35.0 || lat > 43.0 || lon < 25.0 || lon > 45.5) return
+            // Yalnızca Türkiye sınırları içindeki depremler
+            if (lat < 35.80 || lat > 42.15 || lon < 25.65 || lon > 44.85) return
+            if (lat < 36.45 && lon > 31.80 && lon < 35.50) return
+            if (lat < 37.00 && lon > 42.30) return
+            if (lat > 41.35 && lon > 41.60) return
+            if (lat > 41.95 && lon < 28.00) return
 
             val depth = props.optDouble("depth", 7.0)
             val rawId = data.optString("id", props.optString("unid", "")).trim()
             if (rawId.isEmpty()) return
             val region = props.optString("flynn_region", "Türkiye (EMSC Canlı)").trim()
+            val upper = region.uppercase(Locale.US)
+            if (!upper.contains("TURKEY") && !upper.contains("TÜRKİYE")) {
+                val foreign = listOf("GREECE", "CRETE", "DODECANESE", "CYPRUS", "SYRIA", "IRAQ", "IRAN", "ARMENIA", "GEORGIA", "BULGARIA")
+                if (foreign.any { upper.contains(it) }) return
+            }
             val rawTime = props.optString("time", "").take(19)
             val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")

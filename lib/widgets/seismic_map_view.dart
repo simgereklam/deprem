@@ -428,8 +428,14 @@ class SeismicMapView extends StatelessWidget {
           options: MapOptions(
             initialCenter: initialCenter,
             initialZoom: initialZoom,
-            minZoom: 4.5,
+            minZoom: 5.2,
             maxZoom: 20.0,
+            cameraConstraint: CameraConstraint.contain(
+              bounds: LatLngBounds(
+                const LatLng(35.6, 25.4),
+                const LatLng(42.4, 45.2),
+              ),
+            ),
             backgroundColor: const Color(0xFF070C15),
           ),
           children: [
@@ -440,32 +446,32 @@ class SeismicMapView extends StatelessWidget {
           ],
         ),
 
-        // v9.0 Otonom Butonsuz Mod: Harita %100 temiz; sadece altta 3D Tam Ekran ve Göçük SOS kısayolu
-        if (!isFullScreen && zeroUiMode)
+        // Sadece Türkiye & Butonsuz Mod: haritada hiçbir buton yok, yalnızca köşede ince tam ekran ikonu
+        if (!isFullScreen && zeroUiMode && onOpenFullScreen != null)
           Positioned(
-            left: 8,
             right: 8,
             bottom: 8,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (onOpenFullScreen != null)
-                  _mapChipButton(
-                    icon: Icons.view_in_ar_rounded,
-                    label: '3D Canlı Yatay',
-                    active: true,
-                    activeColor: RadarColors.liveGreen,
-                    onTap: onOpenFullScreen!,
+            child: Tooltip(
+              message: 'Tam Ekran Türkiye Haritası',
+              child: Material(
+                color: RadarColors.background.withValues(alpha: 0.68),
+                shape: CircleBorder(
+                  side: BorderSide(color: RadarColors.liveGreen.withValues(alpha: 0.55)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onOpenFullScreen,
+                  child: const SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: Icon(
+                      Icons.open_in_full_rounded,
+                      size: 16,
+                      color: RadarColors.liveGreen,
+                    ),
                   ),
-                if (onOpenRubbleSos != null)
-                  _mapChipButton(
-                    icon: Icons.sos_rounded,
-                    label: 'GÖÇÜK SOS',
-                    active: true,
-                    activeColor: RadarColors.criticalRed,
-                    onTap: onOpenRubbleSos!,
-                  ),
-              ],
+                ),
+              ),
             ),
           ),
 

@@ -79,8 +79,6 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   List<SourceLatency> _sourceTelemetry = const [];
   bool _isLoadingShelters = false;
   EarthquakeProvider _activeProvider = EarthquakeProvider.allFast;
-  List<String> _activeSources = [];
-  bool _usedFallback = false;
   bool _wsConnected = false;
   DateTime? _lastUpdatedUtc;
   String? _errorMessage;
@@ -514,9 +512,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       setState(() {
         _allEarthquakes = result.earthquakes;
         _activeProvider = result.activeProvider;
-        _activeSources = result.activeSources;
         _sourceTelemetry = result.sourceTelemetry;
-        _usedFallback = result.usedFallback;
         _lastUpdatedUtc = result.fetchedAtUtc;
         _errorMessage = null;
         _isInitialLoading = false;
@@ -1143,14 +1139,6 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         '${tr.second.toString().padLeft(2, '0')}';
   }
 
-  String get _providerBadgeLabel {
-    if (_wsConnected) return 'WS Canlı';
-    if (_activeProvider == EarthquakeProvider.allFast && _activeSources.isNotEmpty) {
-      return '${_activeSources.length} Kaynak';
-    }
-    return _usedFallback ? '${_activeProvider.label} (Yedek)' : _activeProvider.label;
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1173,19 +1161,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 ),
                 Text(
                   _settings.disasterBatteryMode
-                      ? 'Afet Pil Modu (60 sn) • v9.0 Otonom'
-                      : (_settings.backgroundMonitorEnabled
-                          ? (_settings.nightProfileEnabled && _settings.isNightWindowNow
-                              ? 'Gece Nöbeti • v9.0 Otonom'
-                              : '7/24 Otonom • v9.0 Kurtarma')
-                          : 'Türkiye Anlık Deprem Takibi'),
+                      ? 'Türkiye • Afet Pil Modu (60 sn)'
+                      : 'Türkiye Canlı Deprem Radarı',
                   style: TextStyle(
                     fontSize: 10.5,
                     color: _settings.disasterBatteryMode
                         ? RadarColors.warningAmber
-                        : (_settings.backgroundMonitorEnabled
-                            ? RadarColors.liveGreen
-                            : RadarColors.textSecondary),
+                        : RadarColors.liveGreen,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1195,12 +1177,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.only(right: 12, top: 10, bottom: 10),
             child: InkWell(
               borderRadius: BorderRadius.circular(20),
               onTap: () => _openRubbleSosCockpit(),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(
                   color: RadarColors.criticalRed,
                   borderRadius: BorderRadius.circular(20),
@@ -1215,9 +1197,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.sos_rounded, size: 15, color: Colors.white),
-                    SizedBox(width: 3),
+                    SizedBox(width: 4),
                     Text(
-                      'SOS',
+                      'GÖÇÜK SOS',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w900,
@@ -1228,59 +1210,6 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 6),
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: (_errorMessage == null
-                      ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
-                      : RadarColors.warningAmber)
-                  .withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: (_errorMessage == null
-                        ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
-                        : RadarColors.warningAmber)
-                    .withValues(alpha: 0.5),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  _errorMessage == null
-                      ? (_wsConnected ? Icons.bolt_rounded : Icons.wifi_tethering)
-                      : Icons.wifi_off,
-                  size: 13,
-                  color: _errorMessage == null
-                      ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
-                      : RadarColors.warningAmber,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  _providerBadgeLabel,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: _errorMessage == null
-                        ? (_wsConnected ? RadarColors.infoCyan : RadarColors.liveGreen)
-                        : RadarColors.warningAmber,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: '3D Canlı Yatay Harita',
-            onPressed: () => _openFullScreenLandscapeMap(),
-            icon: const Icon(Icons.fullscreen_rounded),
-          ),
-          IconButton(
-            tooltip: 'Verileri Yenile',
-            onPressed: _refreshData,
-            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
@@ -1517,7 +1446,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
         final feedColumn = Column(
           children: [
-            if (_sourceTelemetry.isNotEmpty || _wsConnected) ...[
+            if (!_settings.autoPilotMapEnabled && (_sourceTelemetry.isNotEmpty || _wsConnected)) ...[
               SourceTelemetryBar(
                 wsConnected: _wsConnected,
                 telemetry: _sourceTelemetry,
@@ -1551,82 +1480,84 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 38,
-                    child: TextField(
-                      controller: _searchController,
-                      style: const TextStyle(fontSize: 13),
-                      decoration: InputDecoration(
-                        hintText: 'İl veya ilçe ara (örn. Muradiye, Van, İstanbul)...',
-                        hintStyle: const TextStyle(fontSize: 12, color: RadarColors.textMuted),
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                              )
-                            : null,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
-                        filled: true,
-                        fillColor: RadarColors.surface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: RadarColors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: RadarColors.border),
-                        ),
-                      ),
-                      onChanged: (value) => setState(() => _searchQuery = value),
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              _magChip('Tümü', 0.0),
-                              _magChip('2.5+', 2.5),
-                              _magChip('3.0+', 3.0),
-                              _magChip('3.5+', 3.5),
-                              _magChip('4.0+', 4.0),
-                              Container(
-                                width: 1,
-                                height: 18,
-                                margin: const EdgeInsets.symmetric(horizontal: 6),
-                                color: RadarColors.border,
-                              ),
-                              _regionChip('Yakınım', 'Yakınım <150km'),
-                              _regionChip('Marmara', 'Marmara'),
-                              _regionChip('Ege', 'Ege'),
-                              _regionChip('Akdeniz', 'Akdeniz'),
-                              _regionChip('Doğu', 'Doğu Anadolu'),
-                            ],
+            if (!_settings.autoPilotMapEnabled) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 38,
+                      child: TextField(
+                        controller: _searchController,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          hintText: 'İl veya ilçe ara (örn. Muradiye, Van, İstanbul)...',
+                          hintStyle: const TextStyle(fontSize: 12, color: RadarColors.textMuted),
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 18),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
+                          filled: true,
+                          fillColor: RadarColors.surface,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: RadarColors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: RadarColors.border),
                           ),
                         ),
+                        onChanged: (value) => setState(() => _searchQuery = value),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Son: $_lastUpdatedLabel',
-                        style: const TextStyle(fontSize: 10.5, color: RadarColors.textMuted),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                _magChip('Tümü', 0.0),
+                                _magChip('2.5+', 2.5),
+                                _magChip('3.0+', 3.0),
+                                _magChip('3.5+', 3.5),
+                                _magChip('4.0+', 4.0),
+                                Container(
+                                  width: 1,
+                                  height: 18,
+                                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                                  color: RadarColors.border,
+                                ),
+                                _regionChip('Yakınım', 'Yakınım <150km'),
+                                _regionChip('Marmara', 'Marmara'),
+                                _regionChip('Ege', 'Ege'),
+                                _regionChip('Akdeniz', 'Akdeniz'),
+                                _regionChip('Doğu', 'Doğu Anadolu'),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Son: $_lastUpdatedLabel',
+                          style: const TextStyle(fontSize: 10.5, color: RadarColors.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
+              const SizedBox(height: 4),
+            ],
             Expanded(
               child: RefreshIndicator(
                 color: RadarColors.liveGreen,
@@ -1648,7 +1579,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                                 ? '"$_searchQuery" için eşleşen deprem kaydı yok.'
                                 : _regionFilter != 'Tümü'
                                     ? '$_regionFilter bölgesinde M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} deprem yok.'
-                                    : 'M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} filtre kriterine uyan deprem yok.',
+                                    : 'Türkiye\'de M ≥ ${_settings.minDisplayMagnitude.toStringAsFixed(1)} deprem kaydı yok.',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: RadarColors.textSecondary,
@@ -1674,13 +1605,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           return Row(
             children: [
               Expanded(
-                flex: 62,
+                flex: 66,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(10, 4, 4, 8),
                   child: mapWidget,
                 ),
               ),
-              Expanded(flex: 38, child: feedColumn),
+              Expanded(flex: 34, child: feedColumn),
             ],
           );
         }
@@ -1690,7 +1621,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
               child: SizedBox(
-                height: 280,
+                height: _settings.autoPilotMapEnabled ? 320 : 280,
                 width: double.infinity,
                 child: mapWidget,
               ),

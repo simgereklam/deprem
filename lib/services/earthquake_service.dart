@@ -43,9 +43,68 @@ class EarthquakeService {
   static const String _afadDirectBaseUrl =
       'https://servisnet.afad.gov.tr/apigateway/deprem/apiv2/event/filter';
   static const String _emscUrl =
-      'https://www.seismicportal.eu/fdsnws/event/1/query?limit=40&format=json&minlat=35.0&maxlat=43.0&minlon=25.0&maxlon=45.5';
+      'https://www.seismicportal.eu/fdsnws/event/1/query?limit=40&format=json&minlat=35.8&maxlat=42.2&minlon=25.65&maxlon=44.85';
   static const String _usgsUrl =
-      'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&minlatitude=35.0&maxlatitude=43.0&minlongitude=25.0&maxlongitude=45.5&limit=35';
+      'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&minlatitude=35.8&maxlatitude=42.2&minlongitude=25.65&maxlongitude=44.85&limit=35';
+
+  static const List<String> _foreignKeywords = [
+    'GREECE',
+    'CRETE',
+    'DODECANESE',
+    'CYPRUS',
+    'SYRIA',
+    'IRAQ',
+    'IRAN',
+    'ARMENIA',
+    'GEORGIA',
+    'AZERBAIJAN',
+    'BULGARIA',
+    'ROMANIA',
+    'ITALY',
+    'EGYPT',
+    'LEBANON',
+    'ISRAEL',
+    'YUNANISTAN',
+    'YUNANİSTAN',
+    'GIRIT',
+    'GİRİT',
+    'KIBRIS',
+    'SURIYE',
+    'SURİYE',
+    'IRAK',
+    'İRAN',
+    'GÜRCİSTAN',
+    'GURCISTAN',
+    'ERMENİSTAN',
+    'ERMENISTAN',
+    'BULGARİSTAN',
+    'BULGARISTAN',
+    'RODOS',
+    'ONIKI ADA',
+    'ONİKİ ADA',
+  ];
+
+  /// Yalnızca Türkiye sınırları ve yakın Türk kıyı sularındaki depremleri kabul eder.
+  static bool isInsideTurkey(double lat, double lon, String title) {
+    if (lat < 35.80 || lat > 42.15 || lon < 25.65 || lon > 44.85) return false;
+    // Güney Kıbrıs bölgesi hariç
+    if (lat < 36.45 && lon > 31.80 && lon < 35.50) return false;
+    // Güneydoğu Irak/İran köşesi hariç
+    if (lat < 37.00 && lon > 42.30) return false;
+    // Kuzeydoğu Gürcistan/Ermenistan köşesi hariç
+    if (lat > 41.35 && lon > 41.60) return false;
+    // Kuzeybatı Bulgaristan köşesi hariç
+    if (lat > 41.95 && lon < 28.00) return false;
+
+    final upper = title.toUpperCase();
+    final hasTurkeyExplicit = upper.contains('TURKEY') || upper.contains('TÜRKİYE') || upper.contains('TURKIYE');
+    if (!hasTurkeyExplicit) {
+      for (final kw in _foreignKeywords) {
+        if (upper.contains(kw)) return false;
+      }
+    }
+    return true;
+  }
 
   final http.Client _client;
   final Duration timeout;
@@ -269,7 +328,9 @@ class EarthquakeService {
     for (final item in payload) {
       if (item is Map<String, dynamic>) {
         final parsed = Earthquake.tryFromAfadDirect(item);
-        if (parsed != null) earthquakes.add(parsed);
+        if (parsed != null && isInsideTurkey(parsed.latitude, parsed.longitude, parsed.title)) {
+          earthquakes.add(parsed);
+        }
       }
     }
     earthquakes.sort((a, b) => b.dateTime.compareTo(a.dateTime));
@@ -304,7 +365,9 @@ class EarthquakeService {
           item,
           fallbackProvider: providerKey,
         );
-        if (parsed != null) earthquakes.add(parsed);
+        if (parsed != null && isInsideTurkey(parsed.latitude, parsed.longitude, parsed.title)) {
+          earthquakes.add(parsed);
+        }
       }
     }
 
@@ -334,7 +397,9 @@ class EarthquakeService {
     for (final feat in features) {
       if (feat is Map<String, dynamic>) {
         final parsed = Earthquake.tryFromEmscFeature(feat);
-        if (parsed != null) earthquakes.add(parsed);
+        if (parsed != null && isInsideTurkey(parsed.latitude, parsed.longitude, parsed.title)) {
+          earthquakes.add(parsed);
+        }
       }
     }
 
@@ -364,7 +429,9 @@ class EarthquakeService {
     for (final feat in features) {
       if (feat is Map<String, dynamic>) {
         final parsed = Earthquake.tryFromUsgsFeature(feat);
-        if (parsed != null) earthquakes.add(parsed);
+        if (parsed != null && isInsideTurkey(parsed.latitude, parsed.longitude, parsed.title)) {
+          earthquakes.add(parsed);
+        }
       }
     }
 
