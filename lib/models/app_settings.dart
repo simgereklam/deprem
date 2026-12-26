@@ -1,5 +1,6 @@
 import 'earthquake.dart';
 import 'turkish_cities.dart';
+import '../services/weather_service.dart';
 
 /// Acil durum aile / yakın kişi kaydı.
 class EmergencyContact {
@@ -259,6 +260,10 @@ class AppSettings {
   final bool autoRubbleOnHeavyShake;
   final String residenceFloorNote;
   final DateTime? lastGpsTimestampUtc;
+  final WeatherSatelliteOverlay weatherSatelliteOverlay;
+  final String familyRoomCode;
+  final bool autoBackgroundSmsEnabled;
+  final bool autoConnectRegionCamera;
   final BuildingSoilProfile buildingProfile;
   final List<String> familyCityNames;
   final List<EmergencyContact> emergencyContacts;
@@ -284,7 +289,7 @@ class AppSettings {
     this.onlyNearCityAlarm = false,
     this.alarmRadiusKm = 300.0,
     this.backgroundMonitorEnabled = true,
-    this.nightGuardEnabled = false,
+    this.nightGuardEnabled = true,
     this.nightGuardThresholdG = 0.30,
     this.nightGuardChargingOnly = false,
     this.nightProfileEnabled = true,
@@ -298,6 +303,10 @@ class AppSettings {
     this.autoRubbleOnHeavyShake = true,
     this.residenceFloorNote = '',
     this.lastGpsTimestampUtc,
+    this.weatherSatelliteOverlay = WeatherSatelliteOverlay.both,
+    this.familyRoomCode = '',
+    this.autoBackgroundSmsEnabled = false,
+    this.autoConnectRegionCamera = true,
     this.buildingProfile = const BuildingSoilProfile(),
     this.familyCityNames = const [],
     this.emergencyContacts = const [],
@@ -375,6 +384,10 @@ class AppSettings {
     bool? autoRubbleOnHeavyShake,
     String? residenceFloorNote,
     DateTime? lastGpsTimestampUtc,
+    WeatherSatelliteOverlay? weatherSatelliteOverlay,
+    String? familyRoomCode,
+    bool? autoBackgroundSmsEnabled,
+    bool? autoConnectRegionCamera,
     BuildingSoilProfile? buildingProfile,
     List<String>? familyCityNames,
     List<EmergencyContact>? emergencyContacts,
@@ -415,6 +428,10 @@ class AppSettings {
       autoRubbleOnHeavyShake: autoRubbleOnHeavyShake ?? this.autoRubbleOnHeavyShake,
       residenceFloorNote: residenceFloorNote ?? this.residenceFloorNote,
       lastGpsTimestampUtc: lastGpsTimestampUtc ?? this.lastGpsTimestampUtc,
+      weatherSatelliteOverlay: weatherSatelliteOverlay ?? this.weatherSatelliteOverlay,
+      familyRoomCode: familyRoomCode ?? this.familyRoomCode,
+      autoBackgroundSmsEnabled: autoBackgroundSmsEnabled ?? this.autoBackgroundSmsEnabled,
+      autoConnectRegionCamera: autoConnectRegionCamera ?? this.autoConnectRegionCamera,
       buildingProfile: buildingProfile ?? this.buildingProfile,
       familyCityNames: familyCityNames ?? this.familyCityNames,
       emergencyContacts: emergencyContacts ?? this.emergencyContacts,

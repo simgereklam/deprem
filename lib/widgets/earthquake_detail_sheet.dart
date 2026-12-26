@@ -14,6 +14,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
   final String? locationLabel;
   final double soilBoostMmi;
   final VoidCallback? onShowOnFullMap;
+  final VoidCallback? onOpenRegionCamera;
   final ValueChanged<FeltQuakeEntry>? onLogFelt;
 
   const EarthquakeDetailSheet({
@@ -25,6 +26,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
     this.locationLabel,
     this.soilBoostMmi = 0.0,
     this.onShowOnFullMap,
+    this.onOpenRegionCamera,
     this.onLogFelt,
   });
 
@@ -37,6 +39,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
     String? locationLabel,
     double soilBoostMmi = 0.0,
     VoidCallback? onShowOnFullMap,
+    VoidCallback? onOpenRegionCamera,
     ValueChanged<FeltQuakeEntry>? onLogFelt,
   }) {
     return showModalBottomSheet<void>(
@@ -55,6 +58,7 @@ class EarthquakeDetailSheet extends StatelessWidget {
         locationLabel: locationLabel,
         soilBoostMmi: soilBoostMmi,
         onShowOnFullMap: onShowOnFullMap,
+        onOpenRegionCamera: onOpenRegionCamera,
         onLogFelt: onLogFelt,
       ),
     );
@@ -204,6 +208,35 @@ class EarthquakeDetailSheet extends StatelessWidget {
                         fontWeight: FontWeight.w900,
                         letterSpacing: 0.6,
                         fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (onOpenRegionCamera != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: RadarColors.warningAmber,
+                      side: const BorderSide(color: RadarColors.warningAmber, width: 1.5),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      onOpenRegionCamera!();
+                    },
+                    icon: const Icon(Icons.videocam_rounded, size: 20),
+                    label: const Text(
+                      '📹 BÖLGE CANLI ŞEHİR KAMERASINA BAĞLAN',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                        fontSize: 12,
                       ),
                     ),
                   ),

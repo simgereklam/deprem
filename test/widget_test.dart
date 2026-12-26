@@ -6,8 +6,10 @@ import 'package:deprem_uyari_sistemi/main.dart';
 import 'package:deprem_uyari_sistemi/models/app_settings.dart';
 import 'package:deprem_uyari_sistemi/services/alarm_service.dart';
 import 'package:deprem_uyari_sistemi/services/earthquake_service.dart';
+import 'package:deprem_uyari_sistemi/services/family_mesh_service.dart';
 import 'package:deprem_uyari_sistemi/services/native_monitor_service.dart';
 import 'package:deprem_uyari_sistemi/services/settings_service.dart';
+import 'package:deprem_uyari_sistemi/services/turkey_camera_service.dart';
 
 class _FakeSettingsService extends SettingsService {
   AppSettings _stored = const AppSettings();
@@ -327,29 +329,62 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
 
-    // Acil & SOS sekmesinde v9.0 Göçük Kokpiti butonu, Tatbikat, Kaçış Feneri, Hava Durumu, Buluşma Planı görünür
+    // Acil & SOS sekmesinde v10.0 Aile Ağı, Türkiye Canlı Bölge Kameraları, Sesli İlk Yardım, BLE SOS ve Meteoroloji Uydusu görünür
     await tester.tap(find.text('Acil & SOS'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('GÜVENDEYİM (SMS)'), findsOneWidget);
     expect(find.text('🆘 GÖÇÜK ALTINDAYIM — OTONOM KURTARMA KOKPİTİ'), findsOneWidget);
     expect(find.text('30 sn İyi misin?'), findsOneWidget);
-    await tester.drag(find.text('30 sn İyi misin?'), const Offset(0, -360));
+
+    await tester.drag(find.text('30 sn İyi misin?'), const Offset(0, -420));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('KAÇIŞ FENERİ'), findsOneWidget);
-    expect(find.text('SOS YAYINI AÇ'), findsOneWidget);
-    await tester.drag(find.text('SOS YAYINI AÇ'), const Offset(0, -460));
+    expect(find.text('Otomatik Aile & Tanıdık Bildirim Ağı'), findsOneWidget);
+
+    await tester.drag(find.text('Otomatik Aile & Tanıdık Bildirim Ağı'), const Offset(0, -480));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Deprem Sonrası Dış Ortam Hava Durumu'), findsOneWidget);
+    expect(find.text('Türkiye Canlı Deprem Bölgesi Kameraları'), findsOneWidget);
+    expect(find.text('Van Canlı'), findsOneWidget);
+
+    await tester.drag(find.text('Türkiye Canlı Deprem Bölgesi Kameraları'), const Offset(0, -520));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('İnternetsiz Sesli İlk Yardım & Hayatta Kalma Koçu'), findsOneWidget);
+    expect(find.text('SOS YAYINI AÇ'), findsOneWidget);
+
+    await tester.drag(find.text('SOS YAYINI AÇ'), const Offset(0, -560));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Canlı Meteoroloji Uydusu & Uzay Hava Durumu'), findsOneWidget);
     expect(find.text('Aile Buluşma Noktası Planı'), findsOneWidget);
 
-    // Ayarlar sekmesinde Otonom Harita, Otomatik Enkaz Kontrolü ve 72s Afet Pil Modu görünür
+    // Ayarlar sekmesinde Otonom Harita, Otomatik Enkaz Kontrolü, Bölge Kamerası ve 72s Afet Pil Modu görünür
     await tester.tap(find.text('Ayarlar'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Akıllı Gece / Gündüz Nöbet Profili'), findsOneWidget);
-    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -400));
+    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -460));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('72 Saatlik Afet Pil Tasarrufu Modu'), findsOneWidget);
     expect(find.text('Otonom Butonsuz Canlı Harita Modu'), findsOneWidget);
     expect(find.text('Şiddetli Sarsıntıda Otomatik Enkaz Kontrolü'), findsOneWidget);
+    expect(find.text('Deprem Sinyalinde Bölge Canlı Kamerasına Otomatik Bağlan'), findsOneWidget);
+  });
+
+  test('TurkeyCameraService Van depremi için Van kamerasını ve en yakın resmi belediye kameralarını seçer', () {
+    final cams = TurkeyCameraService.findCamerasForLocation(
+      38.9850,
+      43.7600,
+      titleHint: 'MURADİYE (VAN)',
+    );
+    expect(cams.length, greaterThanOrEqualTo(4));
+    expect(cams.first.cityName, 'Van');
+    expect(cams.first.url, 'https://www.canlimobese.com/mobese/turkiye/van/');
+    expect(cams.any((c) => c.cityName == 'Erzurum' && c.isOfficialMunicipality), isTrue);
+  });
+
+  test('FamilyMeshService Türkçe aile kodunu temiz ve güvenli ntfy kanal adına çevirir', () {
+    expect(
+      FamilyMeshService.buildTopicName('Şahin-İzmir 2026'),
+      'anadolu-deprem-v10-sahinizmir2026',
+    );
+    expect(FamilyMeshService.buildTopicName('ab'), isEmpty);
   });
 }

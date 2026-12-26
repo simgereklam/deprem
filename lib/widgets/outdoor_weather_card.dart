@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import '../services/weather_service.dart';
 import '../theme/radar_theme.dart';
 
-/// Deprem sonrası dış ortam canlı hava durumu & soğuk gece hayatta kalma kartı (100% ücretsiz Open-Meteo).
+/// Canlı Meteoroloji Uydusu (EUMETSAT Meteosat + RainViewer Radar), Barometre & NOAA Uzay Hava Durumu kartı.
 class OutdoorWeatherCard extends StatelessWidget {
   final OutdoorWeather? weather;
+  final double? hardwareBarometerHpa;
+  final WeatherSatelliteOverlay selectedOverlay;
+  final ValueChanged<WeatherSatelliteOverlay>? onOverlayChanged;
   final String locationLabel;
   final bool isLoading;
   final VoidCallback onRefresh;
@@ -13,6 +16,9 @@ class OutdoorWeatherCard extends StatelessWidget {
   const OutdoorWeatherCard({
     super.key,
     required this.weather,
+    this.hardwareBarometerHpa,
+    this.selectedOverlay = WeatherSatelliteOverlay.both,
+    this.onOverlayChanged,
     required this.locationLabel,
     required this.isLoading,
     required this.onRefresh,
@@ -32,11 +38,14 @@ class OutdoorWeatherCard extends StatelessWidget {
     final w = weather;
     final alertColor = w == null
         ? RadarColors.infoCyan
-        : (w.tonightMinTempC <= 2.0
+        : (w.tonightMinTempC <= 2.0 || w.isSevereWind
             ? RadarColors.criticalRed
-            : (w.isColdNight || w.isRainOrSnow)
+            : (w.isColdNight || w.isRainOrSnow || w.isLowPressureStorm)
                 ? RadarColors.warningAmber
                 : RadarColors.liveGreen);
+
+    final effectivePressure = hardwareBarometerHpa ?? w?.surfacePressureHpa;
+    final pressureSource = hardwareBarometerHpa != null ? 'Donanım Barometre' : 'Open-Meteo';
 
     return Material(
       color: RadarColors.surface,
@@ -53,7 +62,7 @@ class OutdoorWeatherCard extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  w != null ? _iconForCode(w.weatherCode) : Icons.thermostat_rounded,
+                  w != null ? _iconForCode(w.weatherCode) : Icons.satellite_alt_rounded,
                   color: alertColor,
                   size: 22,
                 ),
@@ -63,18 +72,18 @@ class OutdoorWeatherCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Deprem Sonrası Dış Ortam Hava Durumu',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                        'Canlı Meteoroloji Uydusu & Uzay Hava Durumu',
+                        style: TextStyle(fontSize: 13.8, fontWeight: FontWeight.w800),
                       ),
                       Text(
-                        '$locationLabel • Ücretsiz Open-Meteo (Çevrimdışı önbellekli)',
-                        style: const TextStyle(fontSize: 11, color: RadarColors.textSecondary),
+                        '$locationLabel • EUMETSAT Meteosat • RainViewer • NOAA SWPC',
+                        style: const TextStyle(fontSize: 10.5, color: RadarColors.textSecondary),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Hava Durumunu Yenile',
+                  tooltip: 'Uydu & Hava Verisini Yenile',
                   onPressed: isLoading ? null : onRefresh,
                   icon: isLoading
                       ? const SizedBox(
@@ -86,24 +95,79 @@ class OutdoorWeatherCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (onOverlayChanged != null) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'HARİTA ÜZERİNDE CANLI HAVA UYDUSU KATMANI',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.9,
+                  color: RadarColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: WeatherSatelliteOverlay.values.map((mode) {
+                  final active = mode == selectedOverlay;
+                  return ChoiceChip(
+                    label: Text(
+                      mode.label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: active ? Colors.black : RadarColors.textPrimary,
+                      ),
+                    ),
+                    selected: active,
+                    showCheckmark: false,
+                    selectedColor: RadarColors.infoCyan,
+                    backgroundColor: RadarColors.surfaceElevated,
+                    onSelected: (_) => onOverlayChanged!(mode),
+                  );
+                }).toList(),
+              ),
+            ],
             const SizedBox(height: 10),
             if (w == null)
               const Text(
-                'Dış ortam sıcaklığı ve gece don riski yükleniyor. Yenile butonuna dokunabilirsiniz.',
+                'Canlı uydu bulut katmanı, sıcaklık, basınç ve NOAA jeomanyetik fırtına verisi yükleniyor...',
                 style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
               )
             else ...[
               Row(
                 children: [
                   _metricChip('Şu An', '${w.currentTempC.round()}°C', RadarColors.infoCyan),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _metricChip(
                     'Gece En Düşük',
                     '${w.tonightMinTempC.round()}°C',
                     w.isColdNight ? RadarColors.criticalRed : RadarColors.liveGreen,
                   ),
-                  const SizedBox(width: 8),
-                  _metricChip('Rüzgâr', '${w.windKmh.round()} km/s', RadarColors.warningAmber),
+                  const SizedBox(width: 6),
+                  _metricChip(
+                    'Rüzgâr Hamle',
+                    '${w.windGustKmh.round()} km/s',
+                    w.isSevereWind ? RadarColors.criticalRed : RadarColors.warningAmber,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  _metricChip(
+                    'Basınç ($pressureSource)',
+                    effectivePressure != null ? '${effectivePressure.round()} hPa' : '--',
+                    w.isLowPressureStorm ? RadarColors.warningAmber : RadarColors.infoCyan,
+                  ),
+                  const SizedBox(width: 6),
+                  _metricChip(
+                    'Bulut / Yağış',
+                    '%${w.cloudCoverPct} • %${w.precipitationProbPct}',
+                    w.precipitationProbPct >= 50 ? RadarColors.warningAmber : RadarColors.liveGreen,
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -125,6 +189,43 @@ class OutdoorWeatherCard extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: RadarColors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: (w.noaaKpIndex != null && w.noaaKpIndex! >= 5.0
+                            ? RadarColors.warningAmber
+                            : RadarColors.infoCyan)
+                        .withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.solar_power_rounded,
+                      size: 16,
+                      color: w.noaaKpIndex != null && w.noaaKpIndex! >= 5.0
+                          ? RadarColors.warningAmber
+                          : RadarColors.infoCyan,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'NOAA Güneş & Jeomanyetik: ${w.geomagneticStatusTr}',
+                        style: const TextStyle(
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w700,
+                          color: RadarColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ],
         ),
@@ -135,7 +236,7 @@ class OutdoorWeatherCard extends StatelessWidget {
   Widget _metricChip(String label, String value, Color color) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
           color: RadarColors.surfaceElevated,
           borderRadius: BorderRadius.circular(10),
@@ -145,12 +246,16 @@ class OutdoorWeatherCard extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(fontSize: 10, color: RadarColors.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 9.5, color: RadarColors.textSecondary),
             ),
             const SizedBox(height: 2),
             Text(
               value,
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: color),
             ),
           ],
         ),

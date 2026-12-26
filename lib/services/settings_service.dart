@@ -2,8 +2,9 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
 import '../models/earthquake.dart';
+import 'weather_service.dart';
 
-/// Kullanıcı ayarlarını, buluşma planını, SKT tarihlerini ve Hissettim günlüğünü cihazda saklar.
+/// Kullanıcı ayarlarını, buluşma planını, SKT tarihlerini, Aile Ağı kodunu ve Hissettim günlüğünü cihazda saklar.
 class SettingsService {
   static const _kProvider = 'radar_provider';
   static const _kMinMag = 'radar_min_mag';
@@ -34,6 +35,10 @@ class SettingsService {
   static const _kAutoRubbleShake = 'radar_auto_rubble_shake';
   static const _kResidenceFloorNote = 'radar_residence_floor_note';
   static const _kLastGpsMs = 'radar_last_gps_ms';
+  static const _kWeatherOverlay = 'radar_weather_overlay';
+  static const _kFamilyRoomCode = 'radar_family_room_code';
+  static const _kAutoBgSms = 'radar_auto_bg_sms';
+  static const _kAutoRegionCamera = 'radar_auto_region_camera';
   static const _kBuildingProfile = 'radar_building_profile';
   static const _kFamilyCities = 'radar_family_cities';
   static const _kEmergencyContacts = 'radar_emergency_contacts';
@@ -132,7 +137,7 @@ class SettingsService {
         onlyNearCityAlarm: prefs.getBool(_kOnlyNearCity) ?? false,
         alarmRadiusKm: prefs.getDouble(_kAlarmRadiusKm) ?? 300.0,
         backgroundMonitorEnabled: prefs.getBool(_kBackgroundEnabled) ?? true,
-        nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? false,
+        nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? true,
         nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.30,
         nightGuardChargingOnly: prefs.getBool(_kNightGuardChargingOnly) ?? false,
         nightProfileEnabled: prefs.getBool(_kNightProfileEnabled) ?? true,
@@ -148,6 +153,11 @@ class SettingsService {
         lastGpsTimestampUtc: lastGpsMs != null
             ? DateTime.fromMillisecondsSinceEpoch(lastGpsMs, isUtc: true)
             : null,
+        weatherSatelliteOverlay:
+            WeatherSatelliteOverlay.fromKey(prefs.getString(_kWeatherOverlay)),
+        familyRoomCode: prefs.getString(_kFamilyRoomCode) ?? '',
+        autoBackgroundSmsEnabled: prefs.getBool(_kAutoBgSms) ?? false,
+        autoConnectRegionCamera: prefs.getBool(_kAutoRegionCamera) ?? true,
         buildingProfile: building,
         familyCityNames: familyCities,
         emergencyContacts: contacts,
@@ -217,6 +227,10 @@ class SettingsService {
           prefs.setInt(_kLastGpsMs, settings.lastGpsTimestampUtc!.millisecondsSinceEpoch)
         else
           prefs.remove(_kLastGpsMs),
+        prefs.setString(_kWeatherOverlay, settings.weatherSatelliteOverlay.key),
+        prefs.setString(_kFamilyRoomCode, settings.familyRoomCode),
+        prefs.setBool(_kAutoBgSms, settings.autoBackgroundSmsEnabled),
+        prefs.setBool(_kAutoRegionCamera, settings.autoConnectRegionCamera),
         prefs.setString(_kBuildingProfile, buildingJson),
         prefs.setStringList(_kFamilyCities, settings.familyCityNames),
         prefs.setString(_kEmergencyContacts, contactsJson),

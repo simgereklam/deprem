@@ -19,6 +19,7 @@ class RubbleSosScreen extends StatefulWidget {
   final bool autoStartRescue;
   final VoidCallback onSendHelpSms;
   final VoidCallback onSendHelpWhatsApp;
+  final VoidCallback? onAutoBroadcastEmergency;
   final ValueChanged<String> onCallPhone;
   final ValueChanged<String> onUpdateFloorNote;
 
@@ -31,6 +32,7 @@ class RubbleSosScreen extends StatefulWidget {
     this.autoStartRescue = false,
     required this.onSendHelpSms,
     required this.onSendHelpWhatsApp,
+    this.onAutoBroadcastEmergency,
     required this.onCallPhone,
     required this.onUpdateFloorNote,
   });
@@ -100,6 +102,9 @@ class _RubbleSosScreenState extends State<RubbleSosScreen> {
       _rescueActive = true;
       _cycleCount = 0;
     });
+
+    // 0. Aile & Tanıdık Ağı + isteğe bağlı el değmeden otomatik arka plan SMS yayını
+    widget.onAutoBroadcastEmergency?.call();
 
     // 1. Kilit ekranı tıbbi kimlik kartını hemen güncelle
     final med = widget.settings.medicalProfile;

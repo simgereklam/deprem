@@ -275,6 +275,16 @@ class SettingsTab extends StatelessWidget {
                 value: settings.autoRubbleOnHeavyShake,
                 onChanged: (v) => onChanged(settings.copyWith(autoRubbleOnHeavyShake: v)),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Deprem Sinyalinde Bölge Canlı Kamerasına Otomatik Bağlan'),
+                subtitle: const Text(
+                  'Örn. Van\'da M ≥ eşik deprem geldiğinde en yakın Türkiye canlı şehir kameralarını otomatik açar',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.autoConnectRegionCamera,
+                onChanged: (v) => onChanged(settings.copyWith(autoConnectRegionCamera: v)),
+              ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.apartment_rounded, color: RadarColors.warningAmber),

@@ -17,6 +17,7 @@ class EmergencyAlertScreen extends StatefulWidget {
   final VoidCallback onSilence;
   final VoidCallback? onSendSafeMessage;
   final VoidCallback? onOpenSafetyCheckin;
+  final VoidCallback? onOpenRegionCamera;
   final bool isTestAlert;
 
   const EmergencyAlertScreen({
@@ -31,6 +32,7 @@ class EmergencyAlertScreen extends StatefulWidget {
     required this.onSilence,
     this.onSendSafeMessage,
     this.onOpenSafetyCheckin,
+    this.onOpenRegionCamera,
     this.isTestAlert = false,
   });
 
@@ -318,6 +320,33 @@ class _EmergencyAlertScreenState extends State<EmergencyAlertScreen>
                           label: const Text(
                             'AİLEME "GÜVENDEYİM" + KONUM GÖNDER',
                             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+
+                    if (widget.onOpenRegionCamera != null) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: RadarColors.infoCyan,
+                            side: const BorderSide(color: RadarColors.infoCyan, width: 1.6),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () {
+                            widget.onSilence();
+                            Navigator.of(context).pop();
+                            widget.onOpenRegionCamera!();
+                          },
+                          icon: const Icon(Icons.videocam_rounded, size: 20),
+                          label: const Text(
+                            '📹 BÖLGE CANLI ŞEHİR KAMERASINI AÇ',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
                           ),
                         ),
                       ),

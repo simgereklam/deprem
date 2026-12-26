@@ -16,6 +16,7 @@ class NativeMonitorStatus {
   final bool sosFlashlightActive;
   final bool steadyFlashlightActive;
   final bool hasAudioPermission;
+  final bool hasSmsPermission;
   final bool acousticListenerActive;
   final int batteryLevel;
 
@@ -31,6 +32,7 @@ class NativeMonitorStatus {
     this.sosFlashlightActive = false,
     this.steadyFlashlightActive = false,
     this.hasAudioPermission = false,
+    this.hasSmsPermission = false,
     this.acousticListenerActive = false,
     this.batteryLevel = -1,
   });
@@ -196,6 +198,7 @@ class NativeMonitorService {
         sosFlashlightActive: map['sosFlashlightActive'] == true,
         steadyFlashlightActive: map['steadyFlashlightActive'] == true,
         hasAudioPermission: map['hasAudioPermission'] == true,
+        hasSmsPermission: map['hasSmsPermission'] == true,
         acousticListenerActive: map['acousticListenerActive'] == true,
         batteryLevel: (map['batteryLevel'] as num?)?.toInt() ?? -1,
       );
@@ -489,6 +492,47 @@ class NativeMonitorService {
       return ok ?? false;
     } catch (_) {
       return false;
+    }
+  }
+
+  Future<bool> openLiveCamera(String payloadJson) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openLiveCamera', {
+        'payloadJson': payloadJson,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestSmsPermission() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('requestSmsPermission');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> sendDirectEmergencySms(List<String> phones, String message) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('sendDirectEmergencySms', {
+        'phones': phones,
+        'message': message,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<double?> getBarometerHpa() async {
+    try {
+      final v = await _channel.invokeMethod<num>('getBarometerHpa');
+      return v?.toDouble();
+    } catch (_) {
+      return null;
     }
   }
 

@@ -10,9 +10,11 @@ import '../models/turkish_cities.dart';
 import '../services/alarm_service.dart';
 import '../services/earthquake_service.dart';
 import '../services/emsc_websocket_service.dart';
+import '../services/family_mesh_service.dart';
 import '../services/native_monitor_service.dart';
 import '../services/settings_service.dart';
 import '../services/shelter_service.dart';
+import '../services/turkey_camera_service.dart';
 import '../services/weather_service.dart';
 import '../theme/radar_theme.dart';
 import '../widgets/earthquake_detail_sheet.dart';
@@ -26,7 +28,7 @@ import 'rubble_sos_screen.dart';
 import 'safety_checkin_screen.dart';
 import 'settings_tab.dart';
 
-/// Anadolu Deprem Radarı v9.0 Otonom Kurtarma ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
+/// Anadolu Deprem Radarı v10.0 — Erken Uyarı, Canlı Meteoroloji Uyduları, Türkiye Otomatik Bölge Kameraları ve Otonom Aile Ağı.
 class RadarHomeScreen extends StatefulWidget {
   final EarthquakeService? earthquakeService;
   final SettingsService? settingsService;
@@ -34,6 +36,7 @@ class RadarHomeScreen extends StatefulWidget {
   final NativeMonitorService? nativeMonitorService;
   final ShelterService? shelterService;
   final WeatherService? weatherService;
+  final FamilyMeshService? familyMeshService;
   final bool enableNetworkTiles;
 
   const RadarHomeScreen({
@@ -44,6 +47,7 @@ class RadarHomeScreen extends StatefulWidget {
     this.nativeMonitorService,
     this.shelterService,
     this.weatherService,
+    this.familyMeshService,
     this.enableNetworkTiles = true,
   });
 
@@ -59,11 +63,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   late final NativeMonitorService _nativeMonitor;
   late final ShelterService _shelterService;
   late final WeatherService _weatherService;
+  late final FamilyMeshService _familyMeshService;
   EmscWebSocketService? _emscWs;
   late final bool _ownsEarthquakeService;
   late final bool _ownsAlarmService;
   late final bool _ownsShelterService;
   late final bool _ownsWeatherService;
+  late final bool _ownsFamilyMeshService;
 
   late final AnimationController _radarController;
   final MapController _mapController = MapController();
@@ -74,7 +80,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   List<Earthquake> _allEarthquakes = [];
   List<ShelterPoint> _nearbyShelters = [];
   OutdoorWeather? _outdoorWeather;
+  double? _hardwareBarometerHpa;
   bool _isLoadingWeather = false;
+  List<FamilyMeshAlert> _familyAlerts = const [];
+  bool _isLoadingFamily = false;
+  final Set<String> _seenFamilyAlertIds = <String>{};
+  bool _seededFamilyAlerts = false;
+  Timer? _familyPollTimer;
   List<BlackboxEvent> _blackboxEvents = const [];
   List<SourceLatency> _sourceTelemetry = const [];
   bool _isLoadingShelters = false;
@@ -131,12 +143,14 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     _ownsAlarmService = widget.alarmService == null;
     _ownsShelterService = widget.shelterService == null;
     _ownsWeatherService = widget.weatherService == null;
+    _ownsFamilyMeshService = widget.familyMeshService == null;
     _earthquakeService = widget.earthquakeService ?? EarthquakeService();
     _settingsService = widget.settingsService ?? SettingsService();
     _alarmService = widget.alarmService ?? AlarmService();
     _nativeMonitor = widget.nativeMonitorService ?? NativeMonitorService();
     _shelterService = widget.shelterService ?? ShelterService();
     _weatherService = widget.weatherService ?? WeatherService();
+    _familyMeshService = widget.familyMeshService ?? FamilyMeshService();
 
     _radarController = AnimationController(
       vsync: this,
@@ -322,7 +336,140 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     _restartPollingTimer();
     unawaited(_loadShelters(fetchRemote: widget.enableNetworkTiles));
     unawaited(_loadWeather(fetchRemote: widget.enableNetworkTiles));
+    unawaited(_loadBarometer());
     unawaited(_loadBlackboxEvents());
+    if (widget.enableNetworkTiles) {
+      _restartFamilyPollTimer();
+    }
+  }
+
+  Future<void> _loadBarometer() async {
+    final hpa = await _nativeMonitor.getBarometerHpa();
+    if (!mounted || hpa == null) return;
+    setState(() => _hardwareBarometerHpa = hpa);
+  }
+
+  void _restartFamilyPollTimer() {
+    _familyPollTimer?.cancel();
+    if (!widget.enableNetworkTiles) return;
+    if (FamilyMeshService.buildTopicName(_settings.familyRoomCode).isEmpty) return;
+    unawaited(_refreshFamilyAlerts());
+    _familyPollTimer = Timer.periodic(
+      const Duration(seconds: 35),
+      (_) => _refreshFamilyAlerts(),
+    );
+  }
+
+  Future<void> _refreshFamilyAlerts() async {
+    final code = _settings.familyRoomCode.trim();
+    if (FamilyMeshService.buildTopicName(code).isEmpty) return;
+    if (mounted) setState(() => _isLoadingFamily = true);
+    try {
+      final alerts = await _familyMeshService.fetchRecentAlerts(code);
+      if (!mounted) return;
+      FamilyMeshAlert? newUrgent;
+      if (!_seededFamilyAlerts) {
+        for (final a in alerts) {
+          _seenFamilyAlertIds.add(a.id);
+        }
+        _seededFamilyAlerts = true;
+      } else {
+        for (final a in alerts) {
+          if (_seenFamilyAlertIds.add(a.id) && a.isEmergency) {
+            newUrgent ??= a;
+          }
+        }
+      }
+      setState(() {
+        _familyAlerts = alerts;
+        _isLoadingFamily = false;
+      });
+      if (newUrgent != null) {
+        if (_settings.voiceAlertEnabled) {
+          await _nativeMonitor.speakTurkish(
+            'Acil durum! Aile ağından ${newUrgent.sender} yardım çağrısı gönderdi! ${newUrgent.message}',
+          );
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: RadarColors.criticalRed,
+              duration: const Duration(seconds: 7),
+              content: Text(
+                '🆘 AİLE AĞI ACİL UYARI: ${newUrgent.sender} — ${newUrgent.message}',
+                style: const TextStyle(fontWeight: FontWeight.w900, color: Colors.white),
+              ),
+            ),
+          );
+        }
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingFamily = false);
+    }
+  }
+
+  Future<bool> _broadcastToFamilyMesh({required String status, required bool isHelp}) async {
+    final code = _settings.familyRoomCode.trim();
+    if (FamilyMeshService.buildTopicName(code).isEmpty) return false;
+    final msg = await _buildEmergencyStatusMessage(isHelp: isHelp);
+    final battery = await _nativeMonitor.getBatteryLevel();
+    final sender = _settings.medicalProfile.fullName.trim().isNotEmpty
+        ? _settings.medicalProfile.fullName.trim()
+        : _settings.selectedCity.name;
+    final ok = await _familyMeshService.publishStatus(
+      roomCode: code,
+      senderName: sender,
+      status: status,
+      message: msg,
+      latitude: _settings.effectiveLatitude,
+      longitude: _settings.effectiveLongitude,
+      battery: battery,
+    );
+    if (ok) {
+      unawaited(_refreshFamilyAlerts());
+    }
+    return ok;
+  }
+
+  /// Göçük SOS veya 30 sn yanıt verilememe durumunda el değmeden Aile Ağı + Otomatik Arka Plan SMS yayını.
+  Future<void> _triggerAutoEmergencyDispatch() async {
+    unawaited(_broadcastToFamilyMesh(status: 'SOS_GOCUK', isHelp: true));
+    if (_settings.autoBackgroundSmsEnabled && _settings.emergencyContacts.isNotEmpty) {
+      final msg = await _buildEmergencyStatusMessage(isHelp: true);
+      final phones = _settings.emergencyContacts.map((c) => c.phone).toList();
+      final sentDirect = await _nativeMonitor.sendDirectEmergencySms(phones, msg);
+      if (!sentDirect && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Otomatik SMS için izin gerekli; SMS izni vererek etkinleştirebilirsiniz.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openRegionCameraForEarthquake(
+    Earthquake eq, {
+    bool autoTriggered = false,
+  }) async {
+    final payload = TurkeyCameraService.buildNativePayloadJson(
+      lat: eq.latitude,
+      lon: eq.longitude,
+      title: eq.title,
+      magnitude: eq.magnitude,
+      autoTriggered: autoTriggered,
+    );
+    await _nativeMonitor.openLiveCamera(payload);
+  }
+
+  Future<void> _openCityCamera(TurkishCity city) async {
+    final payload = TurkeyCameraService.buildNativePayloadJson(
+      lat: city.latitude,
+      lon: city.longitude,
+      title: '${city.name} Canlı Şehir Kameraları',
+      autoTriggered: false,
+    );
+    await _nativeMonitor.openLiveCamera(payload);
   }
 
   Future<void> _refreshNativeStatus() async {
@@ -441,6 +588,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
+    _familyPollTimer?.cancel();
     _blePollTimer?.cancel();
     _geigerTimer?.cancel();
     _seismographSub?.cancel();
@@ -459,6 +607,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     if (_ownsAlarmService) _alarmService.dispose();
     if (_ownsShelterService) _shelterService.dispose();
     if (_ownsWeatherService) _weatherService.dispose();
+    if (_ownsFamilyMeshService) _familyMeshService.dispose();
     super.dispose();
   }
 
@@ -627,6 +776,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       'autoPilot': _settings.autoPilotMapEnabled,
       'showFaultLines': _settings.showFaultLines,
       'alarmThreshold': _settings.effectiveAlarmThreshold,
+      'weatherOverlay': _settings.weatherSatelliteOverlay.key,
+      'liveRadarTileTemplate': _outdoorWeather?.liveRadarTileTemplate,
     });
 
     final openedNative3D = await _nativeMonitor.open3DMap(payloadJson);
@@ -719,7 +870,30 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   Future<void> _sendEmergencySms({required bool isHelp}) async {
     final msg = await _buildEmergencyStatusMessage(isHelp: isHelp);
+    unawaited(
+      _broadcastToFamilyMesh(
+        status: isHelp ? 'YARDIM' : 'GUVENDEYIM',
+        isHelp: isHelp,
+      ),
+    );
     final phones = _settings.emergencyContacts.map((c) => c.phone).toList();
+    if (isHelp && _settings.autoBackgroundSmsEnabled && phones.isNotEmpty) {
+      final sentDirect = await _nativeMonitor.sendDirectEmergencySms(phones, msg);
+      if (sentDirect) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: RadarColors.criticalRed,
+              content: Text(
+                '✅ Acil GPS SMS tüm kayıtlı yakınlara otomatik gönderildi!',
+                style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white),
+              ),
+            ),
+          );
+        }
+        return;
+      }
+    }
     await _nativeMonitor.openSmsComposer(phones, msg);
   }
 
@@ -845,6 +1019,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           autoStartRescue: autoStart,
           onSendHelpSms: () => _sendEmergencySms(isHelp: true),
           onSendHelpWhatsApp: () => _sendEmergencyWhatsApp(isHelp: true),
+          onAutoBroadcastEmergency: _triggerAutoEmergencyDispatch,
           onCallPhone: (phone) => _nativeMonitor.openDialer(phone),
           onUpdateFloorNote: (note) => _updateSettings(
             _settings.copyWith(residenceFloorNote: note),
@@ -953,6 +1128,27 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       return;
     }
 
+    // Uzak şehirde (≥120 km) gerçek deprem/erken uyarı sinyali geldiyse bölge canlı kamerasına otomatik bağlan!
+    final distToQuakeKm = earthquake.distanceKmTo(
+      _settings.effectiveLatitude,
+      _settings.effectiveLongitude,
+    );
+    if (!isTest && _settings.autoConnectRegionCamera && distToQuakeKm >= 120.0) {
+      final province = TurkeyCameraService.resolveProvince(
+        earthquake.latitude,
+        earthquake.longitude,
+        titleHint: earthquake.title,
+      );
+      if (_settings.voiceAlertEnabled) {
+        unawaited(
+          _nativeMonitor.speakTurkish(
+            'Dikkat! ${province.name} bölgesinde ${earthquake.magnitude.toStringAsFixed(1).replaceAll('.', ' nokta ')} büyüklüğünde deprem sinyali! Bölge canlı kamerasına otomatik bağlanılıyor.',
+          ),
+        );
+      }
+      unawaited(_openRegionCameraForEarthquake(earthquake, autoTriggered: true));
+    }
+
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -969,6 +1165,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           isTestAlert: isTest,
           onSendSafeMessage: () => _sendEmergencySms(isHelp: false),
           onOpenSafetyCheckin: _openSafetyCheckin,
+          onOpenRegionCamera: () => _openRegionCameraForEarthquake(earthquake),
           onSilence: () {
             _alarmService.stopSiren();
             _nativeMonitor.stopSpeaking();
@@ -1056,6 +1253,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         updated.effectiveRefreshSeconds != _settings.effectiveRefreshSeconds;
     final batteryModeChanged =
         updated.disasterBatteryMode != _settings.disasterBatteryMode;
+    final roomCodeChanged = updated.familyRoomCode != _settings.familyRoomCode;
 
     setState(() {
       _settings = updated;
@@ -1073,6 +1271,11 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     await _refreshNativeStatus();
 
     if (intervalChanged) _restartPollingTimer();
+    if (roomCodeChanged) {
+      _seededFamilyAlerts = false;
+      _seenFamilyAlertIds.clear();
+      _restartFamilyPollTimer();
+    }
     if (providerChanged) {
       _hasSeededHistory = false;
       _seenIds.clear();
@@ -1258,6 +1461,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             onOpenPostQuakeCoach: _openPostQuakeCoach,
             onOpenDrill: _openEarthquakeDrill,
             onSpeakText: (text) => _nativeMonitor.speakTurkish(text),
+            onStopSpeak: () => _nativeMonitor.stopSpeaking(),
             buildingProfile: _settings.buildingProfile,
             onSaveBuildingProfile: (bp) => _updateSettings(
               _settings.copyWith(buildingProfile: bp),
@@ -1274,6 +1478,66 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             meetingPoints: _settings.meetingPoints,
             feltJournal: _settings.feltJournal,
             outdoorWeather: _outdoorWeather,
+            hardwareBarometerHpa: _hardwareBarometerHpa,
+            weatherOverlay: _settings.weatherSatelliteOverlay,
+            onWeatherOverlayChanged: (mode) => _updateSettings(
+              _settings.copyWith(weatherSatelliteOverlay: mode),
+            ),
+            familyRoomCode: _settings.familyRoomCode,
+            autoBackgroundSmsEnabled: _settings.autoBackgroundSmsEnabled,
+            autoConnectRegionCamera: _settings.autoConnectRegionCamera,
+            familyAlerts: _familyAlerts,
+            isLoadingFamily: _isLoadingFamily,
+            onSaveFamilyRoomCode: (code) => _updateSettings(
+              _settings.copyWith(familyRoomCode: code),
+            ),
+            onToggleAutoSms: (enabled) async {
+              if (enabled) {
+                await _nativeMonitor.requestSmsPermission();
+                await _refreshNativeStatus();
+              }
+              await _updateSettings(
+                _settings.copyWith(autoBackgroundSmsEnabled: enabled),
+              );
+            },
+            onToggleAutoCamera: (enabled) => _updateSettings(
+              _settings.copyWith(autoConnectRegionCamera: enabled),
+            ),
+            onRefreshFamily: _refreshFamilyAlerts,
+            onBroadcastFamilySafe: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final ok = await _broadcastToFamilyMesh(
+                status: 'GUVENDEYIM',
+                isHelp: false,
+              );
+              if (!mounted) return;
+              messenger.showSnackBar(
+                SnackBar(
+                  backgroundColor: ok ? RadarColors.liveGreen : RadarColors.warningAmber,
+                  content: Text(
+                    ok
+                        ? '✅ "Güvendeyim" sinyali Aile Ağı\'ndaki herkese iletildi!'
+                        : 'Aile Ağı\'na iletilemedi — interneti ve Aile Kodunu kontrol edin.',
+                    style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              );
+            },
+            onBroadcastFamilySos: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              await _triggerAutoEmergencyDispatch();
+              if (!mounted) return;
+              messenger.showSnackBar(
+                const SnackBar(
+                  backgroundColor: RadarColors.criticalRed,
+                  content: Text(
+                    '🆘 Acil SOS sinyali Aile Ağı\'na yayınlandı!',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              );
+            },
+            onOpenCityCamera: _openCityCamera,
             isLoadingWeather: _isLoadingWeather,
             onRefreshWeather: () => _loadWeather(fetchRemote: true),
             nearbyShelters: _nearbyShelters,
@@ -1413,6 +1677,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               alarmThreshold: _settings.effectiveAlarmThreshold,
               zeroUiMode: _settings.autoPilotMapEnabled,
               enableNetworkTiles: widget.enableNetworkTiles,
+              weatherOverlay: _settings.weatherSatelliteOverlay,
+              liveRadarTileTemplate: _outdoorWeather?.liveRadarTileTemplate,
               onStyleChanged: (style) => setState(() => _mapStyle = style),
               onToggleFaultLines: () {
                 _updateSettings(
@@ -1437,6 +1703,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                   locationLabel: _settings.effectiveLocationLabel,
                   soilBoostMmi: _settings.buildingProfile.soilAmplificationMmi,
                   onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
+                  onOpenRegionCamera: () => _openRegionCameraForEarthquake(eq),
                   onLogFelt: _logFeltEarthquake,
                 );
               },
@@ -1734,6 +2001,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               locationLabel: _settings.effectiveLocationLabel,
               soilBoostMmi: _settings.buildingProfile.soilAmplificationMmi,
               onShowOnFullMap: () => _openFullScreenLandscapeMap(focus: eq),
+              onOpenRegionCamera: () => _openRegionCameraForEarthquake(eq),
               onLogFelt: _logFeltEarthquake,
             );
           },

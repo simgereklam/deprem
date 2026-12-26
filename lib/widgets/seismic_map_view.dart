@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/earthquake.dart';
 import '../models/turkish_cities.dart';
+import '../services/weather_service.dart';
 import '../theme/radar_theme.dart';
 
 /// Harita katman görünüm seçenekleri.
@@ -18,7 +19,7 @@ enum SeismicMapStyle {
   const SeismicMapStyle(this.label, this.icon);
 }
 
-/// Gerçek Ultra-HD (zoom 20) uydu, sokak ve karanlık radar haritası.
+/// Gerçek Ultra-HD (zoom 20) uydu + sokak/bina + canlı meteoroloji uydusu (Meteosat + RainViewer) radar haritası.
 class SeismicMapView extends StatelessWidget {
   final MapController mapController;
   final List<Earthquake> earthquakes;
@@ -34,6 +35,8 @@ class SeismicMapView extends StatelessWidget {
   final bool isFullScreen;
   final bool zeroUiMode;
   final bool enableNetworkTiles;
+  final WeatherSatelliteOverlay weatherOverlay;
+  final String? liveRadarTileTemplate;
   final ValueChanged<Earthquake>? onEarthquakeTap;
   final ValueChanged<SeismicMapStyle>? onStyleChanged;
   final VoidCallback? onToggleFaultLines;
@@ -45,7 +48,15 @@ class SeismicMapView extends StatelessWidget {
 
   static const LatLng turkeyCenter = LatLng(39.05, 35.25);
   static const double turkeyDefaultZoom = 5.45;
-  static const double pinpointZoom = 12.2;
+  static const double pinpointZoom = 13.8;
+
+  static final NetworkTileProvider _browserTileProvider = NetworkTileProvider(
+    headers: const {
+      'User-Agent':
+          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+      'Accept-Language': 'tr-TR,tr;q=0.9',
+    },
+  );
 
   // Gerçek GPS koordinatlarıyla Türkiye ana aktif fay hatları
   static const List<LatLng> _kafFault = [
@@ -109,6 +120,8 @@ class SeismicMapView extends StatelessWidget {
     this.isFullScreen = false,
     this.zeroUiMode = true,
     this.enableNetworkTiles = true,
+    this.weatherOverlay = WeatherSatelliteOverlay.both,
+    this.liveRadarTileTemplate,
     this.onEarthquakeTap,
     this.onStyleChanged,
     this.onToggleFaultLines,
@@ -124,60 +137,123 @@ class SeismicMapView extends StatelessWidget {
         userLon ?? selectedCity.longitude,
       );
 
+  List<Widget> _buildWeatherSatelliteLayers() {
+    if (!enableNetworkTiles || weatherOverlay == WeatherSatelliteOverlay.off) {
+      return const [];
+    }
+    final layers = <Widget>[];
+    final showMeteosat = weatherOverlay == WeatherSatelliteOverlay.meteosat ||
+        weatherOverlay == WeatherSatelliteOverlay.both;
+    final showRadar = weatherOverlay == WeatherSatelliteOverlay.radar ||
+        weatherOverlay == WeatherSatelliteOverlay.both;
+
+    // 1. EUMETSAT Meteosat Canlı Kızılötesi Bulut Uydusu (Avrupa & Türkiye)
+    if (showMeteosat) {
+      layers.add(
+        Opacity(
+          opacity: 0.36,
+          child: TileLayer(
+            wmsOptions: WMSTileLayerOptions(
+              baseUrl: WeatherService.eumetsatWmsBaseUrl,
+              layers: const [WeatherService.eumetsatIrLayer],
+              format: 'image/png',
+              transparent: true,
+              version: '1.3.0',
+            ),
+            tileProvider: _browserTileProvider,
+            maxNativeZoom: 9,
+            maxZoom: 20,
+          ),
+        ),
+      );
+    }
+
+    // 2. RainViewer Canlı Doppler Yağış & Fırtına Radarı
+    final radarTpl = liveRadarTileTemplate;
+    if (showRadar && radarTpl != null && radarTpl.isNotEmpty) {
+      layers.add(
+        Opacity(
+          opacity: 0.56,
+          child: TileLayer(
+            urlTemplate: radarTpl,
+            tileProvider: _browserTileProvider,
+            maxNativeZoom: 7,
+            maxZoom: 20,
+          ),
+        ),
+      );
+    }
+    return layers;
+  }
+
   List<Widget> _buildTileLayers() {
     if (!enableNetworkTiles) return const [];
 
+    final baseLayers = <Widget>[];
     switch (mapStyle) {
       case SeismicMapStyle.satellite:
-        return [
-          // Kesintisiz uydu yedeği (boş kare kalmasını önler)
+        baseLayers.addAll([
+          // 1. Kesintisiz yüksek çözünürlüklü uydu tabanı (boş kare kalmasını önler)
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
+            tileProvider: _browserTileProvider,
             maxNativeZoom: 18,
             maxZoom: 20,
           ),
-          // Google Ultra-HD Retina Uydu + Türkçe Sokak & Bina İsimleri
+          // 2. Şeffaf sokak/cadde/şehir isim yedeği (Google gecikirse etiketler hep görünür)
           TileLayer(
             urlTemplate:
-                'https://mt{s}.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
-            subdomains: const ['0', '1', '2', '3'],
-            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
+                'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}@2x.png',
+            subdomains: const ['a', 'b', 'c', 'd'],
+            tileProvider: _browserTileProvider,
             maxNativeZoom: 19,
             maxZoom: 20,
           ),
-        ];
+          // 3. Google Ultra-HD Retina Uydu + Türkçe Sokak, Cadde & Bina Katmanı
+          TileLayer(
+            urlTemplate:
+                'https://mt{s}.google.com/vt/lyrs=y&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
+            subdomains: const ['0', '1', '2', '3'],
+            tileProvider: _browserTileProvider,
+            maxNativeZoom: 20,
+            maxZoom: 20,
+          ),
+        ]);
+        break;
       case SeismicMapStyle.terrain:
-        return [
+        baseLayers.addAll([
           TileLayer(
             urlTemplate:
-                'https://mt{s}.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
+                'https://mt{s}.google.com/vt/lyrs=m&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
             subdomains: const ['0', '1', '2', '3'],
-            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            maxNativeZoom: 19,
+            tileProvider: _browserTileProvider,
+            maxNativeZoom: 20,
             maxZoom: 20,
           ),
-        ];
+        ]);
+        break;
       case SeismicMapStyle.dark:
-        return [
-          // Koyu siber radar tabanı (Esri Dark Gray Canvas - API anahtarı gerektirmez)
+        baseLayers.addAll([
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
+            tileProvider: _browserTileProvider,
             maxNativeZoom: 16,
             maxZoom: 19,
           ),
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
+            tileProvider: _browserTileProvider,
             maxNativeZoom: 16,
             maxZoom: 19,
           ),
-        ];
+        ]);
+        break;
     }
+
+    return [...baseLayers, ..._buildWeatherSatelliteLayers()];
   }
 
   List<Polyline> _buildPolylines() {

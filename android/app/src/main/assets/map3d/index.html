@@ -905,9 +905,9 @@
 </head>
 <body>
   <div id="map"></div>
-  <div id="loading-badge">OTONOM CANLI 3D DEPREM HARİTASI v9.0 YÜKLENİYOR...</div>
+  <div id="loading-badge">ANADOLU DEPREM RADARI 3D v10.0 • UYDU + CANLI HAVA RADARI YÜKLENİYOR...</div>
 
-  <!-- v9.0 SIFIR-BUTON OTONOM HARİTA: Ekranda kalabalık buton yok; deprem noktasına dokununca bilgi kartı açılır! -->
+  <!-- v10.0 SIFIR-BUTON OTONOM HARİTA: Ekranda kalabalık buton yok; deprem noktasına dokununca bilgi kartı açılır! -->
   <div id="bottom-container">
     <div id="wave-banner" class="hidden"></div>
     <div id="toast-msg" class="hidden"></div>
@@ -923,7 +923,8 @@
         <button id="btn-tap-close" class="ctrl-btn" type="button">✕</button>
       </div>
       <div class="tap-actions">
-        <button id="btn-tap-hd" class="ctrl-btn active" type="button">🔎 HD Yakınlaş</button>
+        <button id="btn-tap-cam" class="ctrl-btn active" type="button">📹 Bölge Kamerası</button>
+        <button id="btn-tap-hd" class="ctrl-btn" type="button">🔎 HD Yakınlaş</button>
         <button id="btn-tap-wave" class="ctrl-btn red" type="button">🌊 P/S Dalga</button>
         <button id="btn-tap-speak" class="ctrl-btn cyan" type="button">🔊 Sesli Oku</button>
         <button id="btn-tap-sos" class="ctrl-btn danger" type="button">🆘 Göçük SOS</button>
@@ -1163,6 +1164,22 @@
           }
         } catch (_) {}
         showToast('🆘 Göçük Altı SOS Kokpiti açılıyor...');
+      }
+
+      function openRegionCameraFromMap(eq) {
+        if (!eq) return;
+        try {
+          if (window.AndroidMapBridge && typeof window.AndroidMapBridge.openRegionCamera === 'function') {
+            window.AndroidMapBridge.openRegionCamera(
+              Number(eq.lat) || 39.0,
+              Number(eq.lon) || 35.0,
+              String(eq.title || 'Türkiye'),
+              Number(eq.mag) || 0.0
+            );
+            return;
+          }
+        } catch (_) {}
+        showToast('📹 Bölge canlı kamerası açılıyor...');
       }
 
       function hideEqTapCard() {
@@ -1451,7 +1468,7 @@
       const initialZoom = startAtRoute
         ? 16.4
         : startAtEqAuto
-        ? 10.8
+        ? 13.4
         : startAtGps
         ? (userLoc.isGps ? 16.5 : 12.2)
         : 6.2;
@@ -1686,19 +1703,32 @@
           });
         }
 
+        if (!map.getSource('carto-labels-fallback')) {
+          map.addSource('carto-labels-fallback', {
+            type: 'raster',
+            tiles: [
+              'https://a.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}@2x.png',
+              'https://b.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}@2x.png',
+              'https://c.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}@2x.png',
+            ],
+            tileSize: 256,
+            maxzoom: 19,
+          });
+        }
+
         // scale=2 gerçek 512x512 piksel karo döndürür; tileSize: 512 ile 4× daha az istek atılır,
         // hız sınırlaması olmadan anında ve sıfır boşluklu HD sokak/bina yüklenir!
         if (!map.getSource('google-hybrid-hd')) {
           map.addSource('google-hybrid-hd', {
             type: 'raster',
             tiles: [
-              'https://mt0.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
-              'https://mt1.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
-              'https://mt2.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
-              'https://mt3.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
+              'https://mt0.google.com/vt/lyrs=y&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
+              'https://mt1.google.com/vt/lyrs=y&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
+              'https://mt2.google.com/vt/lyrs=y&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
+              'https://mt3.google.com/vt/lyrs=y&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
             ],
             tileSize: 512,
-            maxzoom: 19,
+            maxzoom: 20,
           });
         }
 
@@ -1706,13 +1736,28 @@
           map.addSource('google-streets-hd', {
             type: 'raster',
             tiles: [
-              'https://mt0.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
-              'https://mt1.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
-              'https://mt2.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
-              'https://mt3.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
+              'https://mt0.google.com/vt/lyrs=m&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
+              'https://mt1.google.com/vt/lyrs=m&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
+              'https://mt2.google.com/vt/lyrs=m&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
+              'https://mt3.google.com/vt/lyrs=m&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
             ],
             tileSize: 512,
-            maxzoom: 19,
+            maxzoom: 20,
+          });
+        }
+
+        // Canlı Meteoroloji Uyduları (EUMETSAT Meteosat IR108 Bulut + RainViewer Yağış Radarı)
+        const weatherMode = String(payload.weatherOverlay || 'both');
+        const showMeteosatOverlay = weatherMode === 'meteosat' || weatherMode === 'both';
+        const showRadarOverlay = weatherMode === 'radar' || weatherMode === 'both';
+        if (showMeteosatOverlay && !map.getSource('eumetsat-ir108')) {
+          map.addSource('eumetsat-ir108', {
+            type: 'raster',
+            tiles: [
+              'https://view.eumetsat.int/geoserver/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=msg_fes:ir108&CRS=EPSG:3857&STYLES=&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}',
+            ],
+            tileSize: 256,
+            maxzoom: 9,
           });
         }
 
@@ -1747,6 +1792,18 @@
           );
         }
 
+        if (!map.getLayer('carto-labels-fallback-layer')) {
+          map.addLayer(
+            {
+              id: 'carto-labels-fallback-layer',
+              type: 'raster',
+              source: 'carto-labels-fallback',
+              paint: { 'raster-opacity': 0.92, 'raster-fade-duration': 120 },
+            },
+            building3dId || undefined
+          );
+        }
+
         if (!map.getLayer('google-hybrid-layer')) {
           map.addLayer(
             {
@@ -1757,6 +1814,56 @@
             },
             building3dId || undefined
           );
+        }
+
+        if (showMeteosatOverlay && !map.getLayer('eumetsat-ir108-layer')) {
+          map.addLayer(
+            {
+              id: 'eumetsat-ir108-layer',
+              type: 'raster',
+              source: 'eumetsat-ir108',
+              paint: { 'raster-opacity': 0.34, 'raster-fade-duration': 160 },
+            },
+            building3dId || undefined
+          );
+        }
+
+        if (showRadarOverlay) {
+          const addRainViewerLayer = function (tplUrl) {
+            if (!tplUrl || !map || map.getSource('rainviewer-radar')) return;
+            try {
+              map.addSource('rainviewer-radar', {
+                type: 'raster',
+                tiles: [tplUrl],
+                tileSize: 256,
+                maxzoom: 7,
+              });
+              map.addLayer(
+                {
+                  id: 'rainviewer-radar-layer',
+                  type: 'raster',
+                  source: 'rainviewer-radar',
+                  paint: { 'raster-opacity': 0.54, 'raster-fade-duration': 160 },
+                },
+                building3dId || undefined
+              );
+            } catch (_) {}
+          };
+
+          if (payload.liveRadarTileTemplate) {
+            addRainViewerLayer(payload.liveRadarTileTemplate);
+          } else {
+            fetch('https://api.rainviewer.com/public/weather-maps.json')
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                const past = d && d.radar && d.radar.past;
+                if (past && past.length > 0) {
+                  const host = d.host || 'https://tilecache.rainviewer.com';
+                  addRainViewerLayer(host + past[past.length - 1].path + '/256/{z}/{x}/{y}/2/1_1.png');
+                }
+              })
+              .catch(function () {});
+          }
         }
 
         if (!map.getLayer('osm-streets-fallback-layer')) {
@@ -3433,6 +3540,9 @@
       handleEl.addEventListener('click', function () { setDockOpen(true); });
       document.getElementById('btn-quick-sos').addEventListener('click', openRubbleSosFromMap);
       document.getElementById('btn-tap-close').addEventListener('click', hideEqTapCard);
+      document.getElementById('btn-tap-cam').addEventListener('click', function () {
+        openRegionCameraFromMap(focusedEq || earthquakes[0]);
+      });
       document.getElementById('btn-tap-sos').addEventListener('click', openRubbleSosFromMap);
       document.getElementById('btn-tap-speak').addEventListener('click', function () {
         speakEarthquakeInfo(focusedEq || earthquakes[0]);

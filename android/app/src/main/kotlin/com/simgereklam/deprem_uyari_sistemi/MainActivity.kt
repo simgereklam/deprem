@@ -58,11 +58,15 @@ class MainActivity : FlutterActivity() {
         private const val NOTIF_ID_MEDICAL = 3003
         private const val REQ_PERMISSIONS = 5001
         private const val REQ_AUDIO_PERMISSION = 5003
+        private const val REQ_SMS_PERMISSION = 5004
         private const val REQ_MAP_3D = 6001
     }
 
     private var sensorStreamListener: SensorEventListener? = null
     private var compassStreamListener: SensorEventListener? = null
+    private var pressureListener: SensorEventListener? = null
+    @Volatile
+    private var latestBarometerHpa: Double? = null
     private var sensorManager: SensorManager? = null
     private var pendingLocationResult: MethodChannel.Result? = null
     private var geigerTone: android.media.ToneGenerator? = null
@@ -113,6 +117,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         bleSosManager = BleSosManager(applicationContext)
         initTts()
+        startBarometerListener()
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MONITOR_CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -136,7 +141,7 @@ class MainActivity : FlutterActivity() {
                             .putBoolean("voiceAlertEnabled", call.argument<Boolean>("voiceAlertEnabled") ?: true)
                             .putBoolean("onlyNearCity", call.argument<Boolean>("onlyNearCity") ?: false)
                             .putFloat("alarmRadiusKm", (call.argument<Double>("alarmRadiusKm") ?: 300.0).toFloat())
-                            .putBoolean("nightGuardEnabled", call.argument<Boolean>("nightGuardEnabled") ?: false)
+                            .putBoolean("nightGuardEnabled", call.argument<Boolean>("nightGuardEnabled") ?: true)
                             .putFloat("nightGuardThresholdG", (call.argument<Double>("nightGuardThresholdG") ?: 0.30).toFloat())
                             .putBoolean("nightGuardChargingOnly", call.argument<Boolean>("nightGuardChargingOnly") ?: false)
                             .putBoolean("nightProfileEnabled", call.argument<Boolean>("nightProfileEnabled") ?: true)
@@ -184,6 +189,7 @@ class MainActivity : FlutterActivity() {
                                 "sosFlashlightActive" to sosTorchRunning,
                                 "steadyFlashlightActive" to steadyTorchRunning,
                                 "hasAudioPermission" to hasAudioPermission(),
+                                "hasSmsPermission" to hasSmsPermission(),
                                 "acousticListenerActive" to acousticListenerRunning,
                                 "batteryLevel" to readBatteryLevel()
                             )
@@ -418,6 +424,34 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {
                             result.success(false)
                         }
+                    }
+
+                    "openLiveCamera" -> {
+                        val payloadJson = call.argument<String>("payloadJson") ?: "{}"
+                        val intent = Intent(this, LiveCameraActivity::class.java).apply {
+                            putExtra(LiveCameraActivity.EXTRA_CAMERA_PAYLOAD, payloadJson)
+                        }
+                        try {
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "requestSmsPermission" -> {
+                        requestSmsPermission()
+                        result.success(hasSmsPermission())
+                    }
+
+                    "sendDirectEmergencySms" -> {
+                        val phones = call.argument<List<String>>("phones") ?: emptyList()
+                        val message = call.argument<String>("message") ?: ""
+                        result.success(sendDirectEmergencySms(phones, message))
+                    }
+
+                    "getBarometerHpa" -> {
+                        result.success(latestBarometerHpa)
                     }
 
                     else -> result.notImplemented()
@@ -1142,8 +1176,78 @@ class MainActivity : FlutterActivity() {
         acousticThread = null
     }
 
+    // ==================== İSTEĞE BAĞLI OTOMATİK ARKA PLAN ACİL SMS (SmsManager) ====================
+    private fun hasSmsPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestSmsPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasSmsPermission()) {
+            requestPermissions(arrayOf(Manifest.permission.SEND_SMS), REQ_SMS_PERMISSION)
+        }
+    }
+
+    private fun sendDirectEmergencySms(phones: List<String>, message: String): Boolean {
+        if (phones.isEmpty() || message.isBlank()) return false
+        if (!hasSmsPermission()) return false
+        return try {
+            val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(android.telephony.SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                android.telephony.SmsManager.getDefault()
+            } ?: return false
+            val parts = smsManager.divideMessage(message)
+            var sentCount = 0
+            for (rawPhone in phones) {
+                val cleaned = rawPhone.replace(Regex("[^0-9+]"), "")
+                if (cleaned.length < 7) continue
+                try {
+                    if (parts.size > 1) {
+                        smsManager.sendMultipartTextMessage(cleaned, null, parts, null, null)
+                    } else {
+                        smsManager.sendTextMessage(cleaned, null, message, null, null)
+                    }
+                    sentCount++
+                } catch (_: Exception) {
+                }
+            }
+            sentCount > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // ==================== DONANIM BAROMETRE SENSÖRÜ (hPa) ====================
+    private fun startBarometerListener() {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        sensorManager = sm
+        val sensor = sm.getDefaultSensor(Sensor.TYPE_PRESSURE) ?: return
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val v = event?.values?.firstOrNull()?.toDouble() ?: return
+                if (v in 800.0..1100.0) {
+                    latestBarometerHpa = v
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        pressureListener = listener
+        try {
+            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopBarometerListener() {
+        pressureListener?.let { sensorManager?.unregisterListener(it) }
+        pressureListener = null
+    }
+
     override fun onDestroy() {
         stopAcousticRescueListener()
+        stopBarometerListener()
         setSosFlashlight(false)
         setSteadyFlashlight(false)
         if (::bleSosManager.isInitialized) {

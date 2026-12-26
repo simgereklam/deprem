@@ -265,9 +265,84 @@ class Map3DActivity : Activity(), SensorEventListener {
         }
 
         @JavascriptInterface
+        fun openRegionCamera(lat: Double, lon: Double, title: String, mag: Double) {
+            runOnUiThread {
+                val payload = buildRegionCameraPayload(lat, lon, title, mag)
+                val intent = android.content.Intent(this@Map3DActivity, LiveCameraActivity::class.java).apply {
+                    putExtra(LiveCameraActivity.EXTRA_CAMERA_PAYLOAD, payload)
+                }
+                try {
+                    startActivity(intent)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun closeMap() {
             runOnUiThread { finish() }
         }
+    }
+
+    private fun buildRegionCameraPayload(lat: Double, lon: Double, title: String, mag: Double): String {
+        data class OfficialCam(val id: String, val city: String, val label: String, val url: String, val lat: Double, val lon: Double)
+        val officials = listOf(
+            OfficialCam("erzurum_bb", "Erzurum", "Erzurum BB Canlı", "https://www.erzurum.bel.tr/canli-yayin", 39.9043, 41.2679),
+            OfficialCam("trabzon_bb", "Trabzon", "Trabzon BB Kameralar", "https://www.trabzon.bel.tr/Web/SehirKameralari", 41.0027, 39.7168),
+            OfficialCam("rize_bel", "Rize", "Rize Belediyesi Canlı", "https://www.rize.bel.tr/canli-kameralar", 41.0201, 40.5234),
+            OfficialCam("ordu_bb", "Ordu", "Ordu BB Kameralar", "https://www.ordu.bel.tr/sehirkameralari.html", 40.9839, 37.8764),
+            OfficialCam("tekirdag_bb", "Tekirdağ", "Tekirdağ BB (Marmara)", "https://www.tekirdag.bel.tr/sehir_kameralari", 40.9781, 27.5117),
+            OfficialCam("kocaeli_seyret", "Kocaeli", "Kocaeli Canlı Kameralar", "https://kocaeliseyret.com/", 40.8533, 29.8815),
+            OfficialCam("denizli_bb", "Denizli", "Denizli BB (Ege)", "https://www.denizli.bel.tr/hizli-erisim/sehir-kameralari", 37.7765, 29.0864),
+            OfficialCam("alanya_bel", "Antalya", "Alanya / Antalya Canlı", "https://www.alanya.bel.tr/kameralar", 36.5444, 31.9954)
+        )
+        // Başlıktan il adını ayıkla (örn. "MURADİYE (VAN)" -> "Van")
+        val parens = Regex("\\(([^)]+)\\)").find(title)?.groupValues?.getOrNull(1)?.trim()
+        val provinceRaw = if (!parens.isNullOrBlank()) parens else title.split("-", " ").firstOrNull().orEmpty().ifBlank { "Türkiye" }
+        val slug = provinceRaw
+            .replace("Ç", "c").replace("ç", "c")
+            .replace("Ğ", "g").replace("ğ", "g")
+            .replace("İ", "i").replace("I", "i").replace("ı", "i")
+            .replace("Ö", "o").replace("ö", "o")
+            .replace("Ş", "s").replace("ş", "s")
+            .replace("Ü", "u").replace("ü", "u")
+            .lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9]"), "")
+            .let { if (it == "afyonkarahisar") "afyon" else it }
+
+        val camsArr = org.json.JSONArray()
+        if (slug.length >= 3 && slug != "turkiye") {
+            camsArr.put(
+                JSONObject()
+                    .put("id", "tr_$slug")
+                    .put("city", provinceRaw)
+                    .put("label", "$provinceRaw Canlı Kameralar")
+                    .put("url", "https://www.canlimobese.com/mobese/turkiye/$slug/")
+                    .put("official", false)
+            )
+        }
+        val sorted = officials.sortedBy {
+            val dLat = it.lat - lat
+            val dLon = it.lon - lon
+            dLat * dLat + dLon * dLon
+        }
+        for (c in sorted.take(4)) {
+            camsArr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("city", c.city)
+                    .put("label", c.label)
+                    .put("url", c.url)
+                    .put("official", true)
+            )
+        }
+        return JSONObject()
+            .put("province", provinceRaw)
+            .put("headline", title)
+            .put("magnitude", mag)
+            .put("autoTriggered", false)
+            .put("cameras", camsArr)
+            .toString()
     }
 
     private fun enableImmersiveFullscreen() {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../models/earthquake.dart';
 import '../models/turkish_cities.dart';
+import '../services/family_mesh_service.dart';
 import '../services/native_monitor_service.dart';
 import '../services/shelter_service.dart';
 import '../services/weather_service.dart';
@@ -10,8 +11,10 @@ import '../theme/radar_theme.dart';
 import '../widgets/ble_enkaz_radar_card.dart';
 import '../widgets/building_risk_card.dart';
 import '../widgets/family_meeting_card.dart';
+import '../widgets/family_mesh_card.dart';
 import '../widgets/fault_risk_card.dart';
 import '../widgets/felt_journal_card.dart';
+import '../widgets/first_aid_voice_card.dart';
 import '../widgets/medical_and_kit_card.dart';
 import '../widgets/outdoor_weather_card.dart';
 import '../widgets/seismic_7day_chart_card.dart';
@@ -20,7 +23,7 @@ import '../widgets/seismic_blackbox_card.dart';
 import '../widgets/seismograph_card.dart';
 import '../widgets/shelter_compass_card.dart';
 
-/// Deprem düdüğü, SOS Mors Flaş, Kaçış Feneri, BLE Mini Mesh, Toplanma Pusulası, Buluşma Planı, Hava Durumu, 7 Günlük Grafik ve Kara Kutu sekmesi.
+/// Deprem düdüğü, SOS Mors Flaş, Kaçış Feneri, Canlı Aile Ağı, Türkiye Bölge Kameraları, Sesli İlk Yardım, Hava Uydusu ve Kara Kutu sekmesi.
 class EmergencyToolsTab extends StatefulWidget {
   final bool isWhistlePlaying;
   final bool isSosFlashActive;
@@ -60,6 +63,7 @@ class EmergencyToolsTab extends StatefulWidget {
   final VoidCallback onOpenPostQuakeCoach;
   final VoidCallback onOpenDrill;
   final ValueChanged<String> onSpeakText;
+  final VoidCallback onStopSpeak;
   final BuildingSoilProfile buildingProfile;
   final ValueChanged<BuildingSoilProfile> onSaveBuildingProfile;
   final double effectiveLat;
@@ -74,6 +78,21 @@ class EmergencyToolsTab extends StatefulWidget {
   final List<FamilyMeetingPoint> meetingPoints;
   final List<FeltQuakeEntry> feltJournal;
   final OutdoorWeather? outdoorWeather;
+  final double? hardwareBarometerHpa;
+  final WeatherSatelliteOverlay weatherOverlay;
+  final ValueChanged<WeatherSatelliteOverlay> onWeatherOverlayChanged;
+  final String familyRoomCode;
+  final bool autoBackgroundSmsEnabled;
+  final bool autoConnectRegionCamera;
+  final List<FamilyMeshAlert> familyAlerts;
+  final bool isLoadingFamily;
+  final ValueChanged<String> onSaveFamilyRoomCode;
+  final ValueChanged<bool> onToggleAutoSms;
+  final ValueChanged<bool> onToggleAutoCamera;
+  final VoidCallback onRefreshFamily;
+  final VoidCallback onBroadcastFamilySafe;
+  final VoidCallback onBroadcastFamilySos;
+  final ValueChanged<TurkishCity> onOpenCityCamera;
   final bool isLoadingWeather;
   final VoidCallback onRefreshWeather;
   final List<ShelterPoint> nearbyShelters;
@@ -137,6 +156,7 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.onOpenPostQuakeCoach,
     required this.onOpenDrill,
     required this.onSpeakText,
+    required this.onStopSpeak,
     required this.buildingProfile,
     required this.onSaveBuildingProfile,
     required this.effectiveLat,
@@ -151,6 +171,21 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.meetingPoints,
     required this.feltJournal,
     required this.outdoorWeather,
+    this.hardwareBarometerHpa,
+    required this.weatherOverlay,
+    required this.onWeatherOverlayChanged,
+    required this.familyRoomCode,
+    required this.autoBackgroundSmsEnabled,
+    required this.autoConnectRegionCamera,
+    required this.familyAlerts,
+    required this.isLoadingFamily,
+    required this.onSaveFamilyRoomCode,
+    required this.onToggleAutoSms,
+    required this.onToggleAutoCamera,
+    required this.onRefreshFamily,
+    required this.onBroadcastFamilySafe,
+    required this.onBroadcastFamilySos,
+    required this.onOpenCityCamera,
     required this.isLoadingWeather,
     required this.onRefreshWeather,
     required this.nearbyShelters,
@@ -561,6 +596,31 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
+        // 2A. CANLI AİLE & TANIDIK AĞI + OTOMATİK ARKA PLAN SMS + TÜRKİYE 81 İL CANLI KAMERALAR (v10.0)
+        FamilyMeshAndCameraCard(
+          familyRoomCode: widget.familyRoomCode,
+          autoBackgroundSmsEnabled: widget.autoBackgroundSmsEnabled,
+          hasSmsPermission: widget.monitorStatus.hasSmsPermission,
+          autoConnectRegionCamera: widget.autoConnectRegionCamera,
+          familyAlerts: widget.familyAlerts,
+          isLoadingFamily: widget.isLoadingFamily,
+          onSaveRoomCode: widget.onSaveFamilyRoomCode,
+          onToggleAutoSms: widget.onToggleAutoSms,
+          onToggleAutoCamera: widget.onToggleAutoCamera,
+          onRefreshFamily: widget.onRefreshFamily,
+          onBroadcastSafe: widget.onBroadcastFamilySafe,
+          onBroadcastSos: widget.onBroadcastFamilySos,
+          onOpenCityCamera: widget.onOpenCityCamera,
+        ),
+        const SizedBox(height: 14),
+
+        // 2A2. İNTERNETSİZ SESLİ İLK YARDIM & ENKAZ HAYATTA KALMA KOÇU (v10.0)
+        FirstAidVoiceCard(
+          onSpeak: widget.onSpeakText,
+          onStopSpeak: widget.onStopSpeak,
+        ),
+        const SizedBox(height: 14),
+
         // 2B. İNTERNETSİZ BLUETOOTH BLE ENKAZ & MİNİ MESH RADARI (+ GEİGER YAKINLIK BİPİ)
         BleEnkazRadarCard(
           isBroadcasting: widget.isBleBroadcasting,
@@ -576,13 +636,24 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
-        // 2C. İNTERNETSİZ MANYETİK TOPLANMA ALANI PUSULASI + SESLİ YÖNLENDİRME
-        if (widget.nearbyShelters.isNotEmpty) ...[
+        // 2C. İNTERNETSİZ MANYETİK TOPLANMA / AİLE BULUŞMA PUSULASI + SESLİ YÖNLENDİRME
+        if (widget.meetingPoints.isNotEmpty || widget.nearbyShelters.isNotEmpty) ...[
           ShelterCompassCard(
             userLat: widget.effectiveLat,
             userLon: widget.effectiveLon,
             headingDegrees: widget.compassHeading,
-            nearestShelter: widget.nearbyShelters.first,
+            nearestShelter: widget.nearbyShelters.isNotEmpty
+                ? widget.nearbyShelters.first
+                : ShelterPoint(
+                    name: '🏕️ ${widget.meetingPoints.first.name}',
+                    type: 'park',
+                    latitude: widget.meetingPoints.first.latitude,
+                    longitude: widget.meetingPoints.first.longitude,
+                    distanceMeters: 0,
+                    address: widget.meetingPoints.first.note.isNotEmpty
+                        ? widget.meetingPoints.first.note
+                        : 'Aile Buluşma Noktası',
+                  ),
             onSpeakGuidance: widget.onSpeakText,
             onOpenRoute: widget.onRouteToShelter,
           ),
@@ -684,9 +755,12 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
         ),
         const SizedBox(height: 14),
 
-        // 3A. DEPREM SONRASI DIŞ ORTAM CANLI HAVA DURUMU & SOĞUK GECE UYARISI (ÜCRETSİZ OPEN-METEO)
+        // 3A. CANLI METEOROLOJİ UYDUSU (EUMETSAT METEOSAT + RAINVIEWER + BAROMETRE + NOAA Kp)
         OutdoorWeatherCard(
           weather: widget.outdoorWeather,
+          hardwareBarometerHpa: widget.hardwareBarometerHpa,
+          selectedOverlay: widget.weatherOverlay,
+          onOverlayChanged: widget.onWeatherOverlayChanged,
           locationLabel: widget.effectiveLocationLabel,
           isLoading: widget.isLoadingWeather,
           onRefresh: widget.onRefreshWeather,
