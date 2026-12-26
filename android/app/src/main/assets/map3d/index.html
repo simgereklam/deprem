@@ -956,9 +956,9 @@
 </head>
 <body>
   <div id="map"></div>
-  <div id="loading-badge">ANADOLU DEPREM RADARI 3D v10.0 • UYDU + CANLI HAVA RADARI YÜKLENİYOR...</div>
+  <div id="loading-badge">ANADOLU DEPREM RADARI 3D v11.0 • GOOGLE SOKAK/UYDU + HAVA RADARI YÜKLENİYOR...</div>
 
-  <!-- v10.0 SIFIR-BUTON OTONOM HARİTA: Ekranda kalabalık buton yok; deprem noktasına dokununca bilgi kartı açılır! -->
+  <!-- v11.0 SIFIR-BUTON OTONOM HARİTA: Ekranda kalabalık buton yok; deprem noktasına dokununca bilgi kartı açılır! -->
   <div id="bottom-container">
     <div id="wave-banner" class="hidden"></div>
     <div id="toast-msg" class="hidden"></div>
@@ -974,9 +974,10 @@
         <button id="btn-tap-close" class="ctrl-btn" type="button">✕</button>
       </div>
       <div class="tap-actions">
-        <button id="btn-tap-cam" class="ctrl-btn active" type="button">📹 Bölge Kamerası</button>
+        <button id="btn-tap-cam" class="ctrl-btn active" type="button">📹 Canlı Kamera</button>
+        <button id="btn-tap-streets" class="ctrl-btn cyan" type="button">🗺️ Sokak/Uydu</button>
+        <button id="btn-tap-sim" class="ctrl-btn amber" type="button">⚡ M6.8 Simüle</button>
         <button id="btn-tap-hd" class="ctrl-btn" type="button">🔎 HD Yakınlaş</button>
-        <button id="btn-tap-wave" class="ctrl-btn red" type="button">🌊 P/S Dalga</button>
         <button id="btn-tap-speak" class="ctrl-btn cyan" type="button">🔊 Sesli Oku</button>
         <button id="btn-tap-sos" class="ctrl-btn danger" type="button">🆘 Göçük SOS</button>
       </div>
@@ -3623,14 +3624,35 @@
           showToast('🔎 HD bina & sokak yakınlaştırması yüklendi');
         }
       });
-      document.getElementById('btn-tap-wave').addEventListener('click', function () {
+      document.getElementById('btn-tap-streets').addEventListener('click', function () {
+        const nextMode = currentMode === 'streets' ? 'satellite' : 'streets';
+        applyMapMode(nextMode);
+        showToast(nextMode === 'streets'
+          ? '🗺️ Google Maps HD Sokak & Bina görünümü açıldı'
+          : '🛰️ Google Uydu HD + Sokak görünümü açıldı');
+      });
+      document.getElementById('btn-tap-sim').addEventListener('click', function () {
         stopTimelapse(true);
-        if (waveActive) {
-          stopWaveSimulation();
-        } else if (focusedEq) {
-          startWaveSimulation(focusedEq);
-          map.flyTo({ center: [focusedEq.lon, focusedEq.lat], zoom: 9.2, pitch: is3DTilt ? 45 : 0, bearing: 0, speed: 1.3 });
+        const base = focusedEq || earthquakes[0];
+        if (!base) return;
+        const simEq = {
+          id: base.id,
+          title: base.title + ' (M 6.8 ETKİ SİMÜLASYONU)',
+          mag: 6.8,
+          depth: Math.max(5.0, Number(base.depth) || 8.0),
+          lat: base.lat,
+          lon: base.lon,
+          time: 'SİMÜLASYON',
+          provider: 'Etki Simülatörü',
+        };
+        focusedEq = simEq;
+        if (styleReady && map.getSource('mmi-rings')) {
+          map.getSource('mmi-rings').setData(buildMmiRingsGeoJson());
         }
+        startWaveSimulation(simEq);
+        map.flyTo({ center: [simEq.lon, simEq.lat], zoom: 8.1, pitch: 0, bearing: 0, speed: 1.3 });
+        hideEqTapCard();
+        showToast('⚡ M 6.8 Büyük Deprem Etki & P/S Dalga Simülasyonu Başlatıldı!');
       });
       document.getElementById('btn-north').addEventListener('click', resetNorthFlat);
       document.getElementById('btn-align-pip').addEventListener('click', function () {

@@ -1,15 +1,22 @@
 import 'dart:convert';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:deprem_uyari_sistemi/main.dart';
 import 'package:deprem_uyari_sistemi/models/app_settings.dart';
+import 'package:deprem_uyari_sistemi/models/earthquake.dart';
+import 'package:deprem_uyari_sistemi/models/turkish_cities.dart';
 import 'package:deprem_uyari_sistemi/services/alarm_service.dart';
 import 'package:deprem_uyari_sistemi/services/earthquake_service.dart';
 import 'package:deprem_uyari_sistemi/services/family_mesh_service.dart';
 import 'package:deprem_uyari_sistemi/services/native_monitor_service.dart';
 import 'package:deprem_uyari_sistemi/services/settings_service.dart';
 import 'package:deprem_uyari_sistemi/services/turkey_camera_service.dart';
+import 'package:deprem_uyari_sistemi/services/weather_service.dart';
+import 'package:deprem_uyari_sistemi/widgets/seismic_map_view.dart';
 
 class _FakeSettingsService extends SettingsService {
   AppSettings _stored = const AppSettings();
@@ -369,16 +376,17 @@ void main() {
     expect(find.text('Deprem Sinyalinde Bölge Canlı Kamerasına Otomatik Bağlan'), findsOneWidget);
   });
 
-  test('TurkeyCameraService Van depremi için Van kamerasını ve en yakın resmi belediye kameralarını seçer', () {
+  test('TurkeyCameraService Van depremi için reklamsız en yakın doğrudan resmi kameraları seçer', () {
     final cams = TurkeyCameraService.findCamerasForLocation(
       38.9850,
       43.7600,
       titleHint: 'MURADİYE (VAN)',
     );
-    expect(cams.length, greaterThanOrEqualTo(4));
-    expect(cams.first.cityName, 'Van');
-    expect(cams.first.url, 'https://www.canlimobese.com/mobese/turkiye/van/');
-    expect(cams.any((c) => c.cityName == 'Erzurum' && c.isOfficialMunicipality), isTrue);
+    expect(cams.length, greaterThanOrEqualTo(5));
+    expect(cams.first.cityName, 'Erzurum');
+    expect(cams.first.isDirectPlayer, isTrue);
+    expect(cams.first.url.contains('yayin.tr/oynatici/'), isTrue);
+    expect(cams.any((c) => c.url.contains('canlimobese.com')), isFalse);
   });
 
   test('FamilyMeshService Türkçe aile kodunu temiz ve güvenli ntfy kanal adına çevirir', () {
@@ -387,5 +395,45 @@ void main() {
       'anadolu-deprem-v10-sahinizmir2026',
     );
     expect(FamilyMeshService.buildTopicName('ab'), isEmpty);
+  });
+
+  testWidgets('SeismicMapView enableNetworkTiles=true ile TileLayer/WMS/Radar katmanlarını hatasız kurar', (tester) async {
+    for (final style in SeismicMapStyle.values) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              height: 400,
+              child: SeismicMapView(
+                mapController: MapController(),
+                earthquakes: [
+                  Earthquake(
+                    id: 'van_1',
+                    title: 'MURADİYE (VAN)',
+                    magnitude: 3.4,
+                    depthKm: 7.2,
+                    latitude: 38.985,
+                    longitude: 43.760,
+                    dateTime: DateTime.now().toUtc(),
+                    provider: 'kandilli',
+                  ),
+                ],
+                selectedCity: TurkishCities.findByName('Van'),
+                animationValue: 0.4,
+                mapStyle: style,
+                showFaultLines: true,
+                alarmThreshold: 4.5,
+                enableNetworkTiles: true,
+                weatherOverlay: WeatherSatelliteOverlay.both,
+                liveRadarTileTemplate: 'https://tilecache.rainviewer.com/v2/radar/1/256/{z}/{x}/{y}/2/1_1.png',
+                onStyleChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    }
   });
 }

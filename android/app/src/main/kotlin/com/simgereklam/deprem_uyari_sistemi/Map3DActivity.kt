@@ -285,54 +285,37 @@ class Map3DActivity : Activity(), SensorEventListener {
     }
 
     private fun buildRegionCameraPayload(lat: Double, lon: Double, title: String, mag: Double): String {
-        data class OfficialCam(val id: String, val city: String, val label: String, val url: String, val lat: Double, val lon: Double)
+        data class OfficialCam(val id: String, val city: String, val label: String, val url: String, val referer: String, val lat: Double, val lon: Double)
         val officials = listOf(
-            OfficialCam("erzurum_bb", "Erzurum", "Erzurum BB Canlı", "https://www.erzurum.bel.tr/canli-yayin", 39.9043, 41.2679),
-            OfficialCam("trabzon_bb", "Trabzon", "Trabzon BB Kameralar", "https://www.trabzon.bel.tr/Web/SehirKameralari", 41.0027, 39.7168),
-            OfficialCam("rize_bel", "Rize", "Rize Belediyesi Canlı", "https://www.rize.bel.tr/canli-kameralar", 41.0201, 40.5234),
-            OfficialCam("ordu_bb", "Ordu", "Ordu BB Kameralar", "https://www.ordu.bel.tr/sehirkameralari.html", 40.9839, 37.8764),
-            OfficialCam("tekirdag_bb", "Tekirdağ", "Tekirdağ BB (Marmara)", "https://www.tekirdag.bel.tr/sehir_kameralari", 40.9781, 27.5117),
-            OfficialCam("kocaeli_seyret", "Kocaeli", "Kocaeli Canlı Kameralar", "https://kocaeliseyret.com/", 40.8533, 29.8815),
-            OfficialCam("denizli_bb", "Denizli", "Denizli BB (Ege)", "https://www.denizli.bel.tr/hizli-erisim/sehir-kameralari", 37.7765, 29.0864),
-            OfficialCam("alanya_bel", "Antalya", "Alanya / Antalya Canlı", "https://www.alanya.bel.tr/kameralar", 36.5444, 31.9954)
+            OfficialCam("erzurum_cifte", "Erzurum", "Erzurum Çifte Minareler (Canlı)", "https://yayin.tr/oynatici/erzurumbuyuksehirbelcifteminareler", "https://www.erzurum.bel.tr/", 39.9056, 41.2778),
+            OfficialCam("erzurum_yakutiye", "Erzurum", "Erzurum Yakutiye Meydan (Canlı)", "https://yayin.tr/oynatici/erzurumbuyuksehirbelyakutiyemedrese", "https://www.erzurum.bel.tr/", 39.9065, 41.2719),
+            OfficialCam("trabzon_meydan", "Trabzon", "Trabzon Meydan Canlı Video", "https://sehirkamerasi.trabzon.bel.tr/stream/EmbedPlayer/3041?autoplay=true", "https://www.trabzon.bel.tr/", 41.0056, 39.7296),
+            OfficialCam("trabzon_ayasofya", "Trabzon", "Trabzon Ayasofya Kavşağı", "https://sehirkamerasi.trabzon.bel.tr/stream/EmbedPlayer/3050?autoplay=true", "https://www.trabzon.bel.tr/", 41.0033, 39.6961),
+            OfficialCam("rize_meydan", "Rize", "Rize Meydan (Canlı)", "https://yayin.tr/oynatici/rizebelediyesimeydan", "https://www.rize.bel.tr/", 41.0247, 40.5177),
+            OfficialCam("alanya_damlatas", "Antalya", "Antalya / Alanya Damlataş (Canlı)", "https://yayin.tr/oynatici/alanyabelediyesidamlatas", "https://www.alanya.bel.tr/", 36.5444, 31.9954),
+            OfficialCam("karaman_meydan", "Karaman", "Karaman Demokrasi Meydanı (Canlı)", "https://yayin.tr/oynatici/karamanbelediyesidemokrasimeydani", "https://www.karaman.bel.tr/", 37.1811, 33.2150),
+            OfficialCam("kocaeli_seyret", "Kocaeli", "Kocaeli / Marmara Canlı", "https://kocaeliseyret.com/", "https://kocaeliseyret.com/", 40.7654, 29.9408),
+            OfficialCam("tekirdag_bb", "Tekirdağ", "Tekirdağ / Marmara Resmi", "https://www.tekirdag.bel.tr/sehir_kameralari", "https://www.tekirdag.bel.tr/", 40.9781, 27.5117),
+            OfficialCam("denizli_bb", "Denizli", "Denizli / Ege Resmi", "https://www.denizli.bel.tr/hizli-erisim/sehir-kameralari", "https://www.denizli.bel.tr/", 37.7765, 29.0864),
+            OfficialCam("ordu_bb", "Ordu", "Ordu Karadeniz Resmi", "https://www.ordu.bel.tr/sehirkameralari.html", "https://www.ordu.bel.tr/", 40.9839, 37.8764)
         )
-        // Başlıktan il adını ayıkla (örn. "MURADİYE (VAN)" -> "Van")
         val parens = Regex("\\(([^)]+)\\)").find(title)?.groupValues?.getOrNull(1)?.trim()
         val provinceRaw = if (!parens.isNullOrBlank()) parens else title.split("-", " ").firstOrNull().orEmpty().ifBlank { "Türkiye" }
-        val slug = provinceRaw
-            .replace("Ç", "c").replace("ç", "c")
-            .replace("Ğ", "g").replace("ğ", "g")
-            .replace("İ", "i").replace("I", "i").replace("ı", "i")
-            .replace("Ö", "o").replace("ö", "o")
-            .replace("Ş", "s").replace("ş", "s")
-            .replace("Ü", "u").replace("ü", "u")
-            .lowercase(Locale.US)
-            .replace(Regex("[^a-z0-9]"), "")
-            .let { if (it == "afyonkarahisar") "afyon" else it }
 
         val camsArr = org.json.JSONArray()
-        if (slug.length >= 3 && slug != "turkiye") {
-            camsArr.put(
-                JSONObject()
-                    .put("id", "tr_$slug")
-                    .put("city", provinceRaw)
-                    .put("label", "$provinceRaw Canlı Kameralar")
-                    .put("url", "https://www.canlimobese.com/mobese/turkiye/$slug/")
-                    .put("official", false)
-            )
-        }
         val sorted = officials.sortedBy {
             val dLat = it.lat - lat
             val dLon = it.lon - lon
             dLat * dLat + dLon * dLon
         }
-        for (c in sorted.take(4)) {
+        for (c in sorted.take(6)) {
             camsArr.put(
                 JSONObject()
                     .put("id", c.id)
                     .put("city", c.city)
                     .put("label", c.label)
                     .put("url", c.url)
+                    .put("referer", c.referer)
                     .put("official", true)
             )
         }

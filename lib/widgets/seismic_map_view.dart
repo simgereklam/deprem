@@ -51,13 +51,15 @@ class SeismicMapView extends StatelessWidget {
   static const double turkeyDefaultZoom = 5.45;
   static const double pinpointZoom = 10.6;
 
-  static final NetworkTileProvider _browserTileProvider = NetworkTileProvider(
-    headers: const {
-      'User-Agent':
-          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
-      'Accept-Language': 'tr-TR,tr;q=0.9',
-    },
-  );
+  /// flutter_map 7.x TileLayer yapıcısı headers haritasına putIfAbsent uygular ve dispose() sırasında
+  /// tileProvider'ı kapatır; bu yüzden her katman için yeni ve değiştirilebilir (mutable) bir Map oluşturulur.
+  static NetworkTileProvider _makeBrowserTileProvider() => NetworkTileProvider(
+        headers: <String, String>{
+          'User-Agent':
+              'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+          'Accept-Language': 'tr-TR,tr;q=0.9',
+        },
+      );
 
   // Gerçek GPS koordinatlarıyla Türkiye ana aktif fay hatları
   static const List<LatLng> _kafFault = [
@@ -152,7 +154,7 @@ class SeismicMapView extends StatelessWidget {
     if (showMeteosat) {
       layers.add(
         Opacity(
-          opacity: 0.36,
+          opacity: 0.34,
           child: TileLayer(
             wmsOptions: WMSTileLayerOptions(
               baseUrl: WeatherService.eumetsatWmsBaseUrl,
@@ -161,7 +163,7 @@ class SeismicMapView extends StatelessWidget {
               transparent: true,
               version: '1.3.0',
             ),
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 9,
             maxZoom: 20,
           ),
@@ -174,10 +176,10 @@ class SeismicMapView extends StatelessWidget {
     if (showRadar && radarTpl != null && radarTpl.isNotEmpty) {
       layers.add(
         Opacity(
-          opacity: 0.56,
+          opacity: 0.54,
           child: TileLayer(
             urlTemplate: radarTpl,
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 7,
             maxZoom: 20,
           ),
@@ -198,7 +200,7 @@ class SeismicMapView extends StatelessWidget {
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 18,
             maxZoom: 20,
           ),
@@ -207,7 +209,7 @@ class SeismicMapView extends StatelessWidget {
             urlTemplate:
                 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}@2x.png',
             subdomains: const ['a', 'b', 'c', 'd'],
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 19,
             maxZoom: 20,
           ),
@@ -216,7 +218,7 @@ class SeismicMapView extends StatelessWidget {
             urlTemplate:
                 'https://mt{s}.google.com/vt/lyrs=y&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
             subdomains: const ['0', '1', '2', '3'],
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 20,
             maxZoom: 20,
           ),
@@ -224,11 +226,21 @@ class SeismicMapView extends StatelessWidget {
         break;
       case SeismicMapStyle.terrain:
         baseLayers.addAll([
+          // 1. OpenStreetMap / Carto Türkçe sokak yedeği
+          TileLayer(
+            urlTemplate:
+                'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+            subdomains: const ['a', 'b', 'c', 'd'],
+            tileProvider: _makeBrowserTileProvider(),
+            maxNativeZoom: 19,
+            maxZoom: 20,
+          ),
+          // 2. Google Maps HD Sokak, Cadde, Mahalle, Bina & Hastane Katmanı
           TileLayer(
             urlTemplate:
                 'https://mt{s}.google.com/vt/lyrs=m&hl=tr&gl=TR&scale=2&x={x}&y={y}&z={z}',
             subdomains: const ['0', '1', '2', '3'],
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 20,
             maxZoom: 20,
           ),
@@ -239,14 +251,14 @@ class SeismicMapView extends StatelessWidget {
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 16,
             maxZoom: 19,
           ),
           TileLayer(
             urlTemplate:
                 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-            tileProvider: _browserTileProvider,
+            tileProvider: _makeBrowserTileProvider(),
             maxNativeZoom: 16,
             maxZoom: 19,
           ),
@@ -625,34 +637,83 @@ class SeismicMapView extends StatelessWidget {
           ],
         ),
 
-        // Sadece Türkiye & Butonsuz Mod: haritada hiçbir buton yok, yalnızca köşede ince tam ekran ikonu
-        if (!isFullScreen && zeroUiMode && onOpenFullScreen != null)
-          Positioned(
-            right: 8,
-            bottom: 8,
-            child: Tooltip(
-              message: 'Tam Ekran Türkiye Haritası',
-              child: Material(
-                color: RadarColors.background.withValues(alpha: 0.68),
-                shape: CircleBorder(
-                  side: BorderSide(color: RadarColors.liveGreen.withValues(alpha: 0.55)),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onOpenFullScreen,
-                  child: const SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: Icon(
-                      Icons.open_in_full_rounded,
-                      size: 16,
-                      color: RadarColors.liveGreen,
+        // Sadece Türkiye & Butonsuz Mod: üst %100 temiz; alt köşede yalnızca ince Sokak/Uydu + Tam Ekran ikonu
+        if (!isFullScreen && zeroUiMode) ...[
+          if (onStyleChanged != null)
+            Positioned(
+              left: 8,
+              bottom: 8,
+              child: Tooltip(
+                message: 'Google Sokak / Uydu Görünümünü Değiştir',
+                child: Material(
+                  color: RadarColors.background.withValues(alpha: 0.72),
+                  shape: const StadiumBorder(
+                    side: BorderSide(color: RadarColors.infoCyan, width: 1.0),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      final next = mapStyle == SeismicMapStyle.satellite
+                          ? SeismicMapStyle.terrain
+                          : SeismicMapStyle.satellite;
+                      onStyleChanged!(next);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            mapStyle == SeismicMapStyle.satellite
+                                ? Icons.map_rounded
+                                : Icons.satellite_alt_rounded,
+                            size: 14,
+                            color: RadarColors.infoCyan,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            mapStyle == SeismicMapStyle.satellite ? 'Sokak' : 'Uydu',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: RadarColors.infoCyan,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
+          if (onOpenFullScreen != null)
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: Tooltip(
+                message: 'Tam Ekran Türkiye Haritası',
+                child: Material(
+                  color: RadarColors.background.withValues(alpha: 0.72),
+                  shape: CircleBorder(
+                    side: BorderSide(color: RadarColors.liveGreen.withValues(alpha: 0.6)),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onOpenFullScreen,
+                    child: const SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: Icon(
+                        Icons.open_in_full_rounded,
+                        size: 16,
+                        color: RadarColors.liveGreen,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
 
         // Klasik tam kontrol barı (Otonom Butonsuz Mod kapatılırsa)
         if (!isFullScreen && !zeroUiMode)
