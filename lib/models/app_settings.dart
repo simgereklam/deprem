@@ -255,6 +255,10 @@ class AppSettings {
   final bool autoEscapeFlashlight;
   final bool lockscreenMedicalCardEnabled;
   final bool disasterBatteryMode;
+  final bool autoPilotMapEnabled;
+  final bool autoRubbleOnHeavyShake;
+  final String residenceFloorNote;
+  final DateTime? lastGpsTimestampUtc;
   final BuildingSoilProfile buildingProfile;
   final List<String> familyCityNames;
   final List<EmergencyContact> emergencyContacts;
@@ -290,6 +294,10 @@ class AppSettings {
     this.autoEscapeFlashlight = true,
     this.lockscreenMedicalCardEnabled = false,
     this.disasterBatteryMode = false,
+    this.autoPilotMapEnabled = true,
+    this.autoRubbleOnHeavyShake = true,
+    this.residenceFloorNote = '',
+    this.lastGpsTimestampUtc,
     this.buildingProfile = const BuildingSoilProfile(),
     this.familyCityNames = const [],
     this.emergencyContacts = const [],
@@ -313,6 +321,14 @@ class AppSettings {
 
   String get effectiveLocationLabel =>
       hasLiveGps ? '${selectedCity.name} (GPS)' : selectedCity.name;
+
+  String get lastGpsTimeLabelTr {
+    final ts = lastGpsTimestampUtc;
+    if (ts == null) return 'Kayıtlı şehir merkezi';
+    final tr = ts.toUtc().add(const Duration(hours: 3));
+    return '${tr.day.toString().padLeft(2, '0')}.${tr.month.toString().padLeft(2, '0')} '
+        '${tr.hour.toString().padLeft(2, '0')}:${tr.minute.toString().padLeft(2, '0')}';
+  }
 
   int get effectiveRefreshSeconds => disasterBatteryMode ? 60 : refreshSeconds;
 
@@ -355,6 +371,10 @@ class AppSettings {
     bool? autoEscapeFlashlight,
     bool? lockscreenMedicalCardEnabled,
     bool? disasterBatteryMode,
+    bool? autoPilotMapEnabled,
+    bool? autoRubbleOnHeavyShake,
+    String? residenceFloorNote,
+    DateTime? lastGpsTimestampUtc,
     BuildingSoilProfile? buildingProfile,
     List<String>? familyCityNames,
     List<EmergencyContact>? emergencyContacts,
@@ -391,6 +411,10 @@ class AppSettings {
       lockscreenMedicalCardEnabled:
           lockscreenMedicalCardEnabled ?? this.lockscreenMedicalCardEnabled,
       disasterBatteryMode: disasterBatteryMode ?? this.disasterBatteryMode,
+      autoPilotMapEnabled: autoPilotMapEnabled ?? this.autoPilotMapEnabled,
+      autoRubbleOnHeavyShake: autoRubbleOnHeavyShake ?? this.autoRubbleOnHeavyShake,
+      residenceFloorNote: residenceFloorNote ?? this.residenceFloorNote,
+      lastGpsTimestampUtc: lastGpsTimestampUtc ?? this.lastGpsTimestampUtc,
       buildingProfile: buildingProfile ?? this.buildingProfile,
       familyCityNames: familyCityNames ?? this.familyCityNames,
       emergencyContacts: emergencyContacts ?? this.emergencyContacts,

@@ -32,18 +32,20 @@ class SeismicMapView extends StatelessWidget {
   final bool showFaultLines;
   final double alarmThreshold;
   final bool isFullScreen;
+  final bool zeroUiMode;
   final bool enableNetworkTiles;
   final ValueChanged<Earthquake>? onEarthquakeTap;
   final ValueChanged<SeismicMapStyle>? onStyleChanged;
   final VoidCallback? onToggleFaultLines;
   final VoidCallback? onOpenFullScreen;
+  final VoidCallback? onOpenRubbleSos;
   final VoidCallback? onResetTurkeyView;
   final VoidCallback? onFocusLatest;
   final VoidCallback? onFocusMyLocation;
 
   static const LatLng turkeyCenter = LatLng(39.05, 35.25);
   static const double turkeyDefaultZoom = 5.45;
-  static const double pinpointZoom = 15.2;
+  static const double pinpointZoom = 12.2;
 
   // Gerçek GPS koordinatlarıyla Türkiye ana aktif fay hatları
   static const List<LatLng> _kafFault = [
@@ -105,11 +107,13 @@ class SeismicMapView extends StatelessWidget {
     required this.showFaultLines,
     required this.alarmThreshold,
     this.isFullScreen = false,
+    this.zeroUiMode = true,
     this.enableNetworkTiles = true,
     this.onEarthquakeTap,
     this.onStyleChanged,
     this.onToggleFaultLines,
     this.onOpenFullScreen,
+    this.onOpenRubbleSos,
     this.onResetTurkeyView,
     this.onFocusLatest,
     this.onFocusMyLocation,
@@ -126,25 +130,32 @@ class SeismicMapView extends StatelessWidget {
     switch (mapStyle) {
       case SeismicMapStyle.satellite:
         return [
-          // Google Ultra-HD Retina Uydu + Türkçe Sokak & Bina İsimleri (zoom 20, scale=2)
+          // Kesintisiz uydu yedeği (boş kare kalmasını önler)
+          TileLayer(
+            urlTemplate:
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
+            maxNativeZoom: 18,
+            maxZoom: 20,
+          ),
+          // Google Ultra-HD Retina Uydu + Türkçe Sokak & Bina İsimleri
           TileLayer(
             urlTemplate:
                 'https://mt{s}.google.com/vt/lyrs=y&hl=tr&scale=2&x={x}&y={y}&z={z}',
             subdomains: const ['0', '1', '2', '3'],
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            maxNativeZoom: 20,
+            maxNativeZoom: 19,
             maxZoom: 20,
           ),
         ];
       case SeismicMapStyle.terrain:
         return [
-          // Google Ultra-HD Retina Sokak, Mahalle & Bina Haritası (zoom 20, scale=2)
           TileLayer(
             urlTemplate:
                 'https://mt{s}.google.com/vt/lyrs=m&hl=tr&scale=2&x={x}&y={y}&z={z}',
             subdomains: const ['0', '1', '2', '3'],
             userAgentPackageName: 'com.simgereklam.deprem_uyari_sistemi',
-            maxNativeZoom: 20,
+            maxNativeZoom: 19,
             maxZoom: 20,
           ),
         ];
@@ -429,8 +440,37 @@ class SeismicMapView extends StatelessWidget {
           ],
         ),
 
-        // Üst ekran %100 temiz — tüm kontroller yalnızca altta!
-        if (!isFullScreen)
+        // v9.0 Otonom Butonsuz Mod: Harita %100 temiz; sadece altta 3D Tam Ekran ve Göçük SOS kısayolu
+        if (!isFullScreen && zeroUiMode)
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 8,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (onOpenFullScreen != null)
+                  _mapChipButton(
+                    icon: Icons.view_in_ar_rounded,
+                    label: '3D Canlı Yatay',
+                    active: true,
+                    activeColor: RadarColors.liveGreen,
+                    onTap: onOpenFullScreen!,
+                  ),
+                if (onOpenRubbleSos != null)
+                  _mapChipButton(
+                    icon: Icons.sos_rounded,
+                    label: 'GÖÇÜK SOS',
+                    active: true,
+                    activeColor: RadarColors.criticalRed,
+                    onTap: onOpenRubbleSos!,
+                  ),
+              ],
+            ),
+          ),
+
+        // Klasik tam kontrol barı (Otonom Butonsuz Mod kapatılırsa)
+        if (!isFullScreen && !zeroUiMode)
           Positioned(
             left: 8,
             right: 8,

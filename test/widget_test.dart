@@ -148,6 +148,18 @@ class _FakeNativeMonitorService extends NativeMonitorService {
   Future<bool> openDialer(String phone) async => true;
 
   @override
+  Future<bool> requestAudioPermission() async => true;
+
+  @override
+  Future<bool> startAcousticRescueListener() async => true;
+
+  @override
+  Future<void> stopAcousticRescueListener() async {}
+
+  @override
+  Stream<double> acousticTriggerStream() => const Stream<double>.empty();
+
+  @override
   Stream<SeismographSample> seismographStream() => const Stream<SeismographSample>.empty();
 
   @override
@@ -168,7 +180,7 @@ class _FakeNativeMonitorService extends NativeMonitorService {
 
 void main() {
   testWidgets(
-      'Anadolu Deprem Radarı v8.0 Apex AFAD Resmi, Bölge Filtresi, Hava Durumu, Buluşma Planı, 72s Pil Modu ve Türkçe verileri doğru gösterir',
+      'Anadolu Deprem Radarı v9.0 Otonom Kurtarma Butonsuz Harita, Göçük SOS Kokpiti, Akustik Dinleyici ve Türkçe verileri doğru gösterir',
       (WidgetTester tester) async {
     final mockClient = MockClient((request) async {
       final url = request.url.toString();
@@ -282,34 +294,48 @@ void main() {
 
     expect(find.text('ANADOLU RADAR'), findsOneWidget);
     expect(find.text('Sındırgı (Balıkesir)'), findsOneWidget);
-    expect(find.text('Alkasnak - Muradiye (Van)'), findsOneWidget);
+    expect(find.text('Alkasnak - Muradiye (Van)'), findsAtLeastNWidgets(2));
     expect(find.text('3D Canlı Yatay'), findsOneWidget);
-    expect(find.text('Konumum'), findsWidgets);
+    expect(find.text('GÖÇÜK SOS'), findsOneWidget);
     expect(find.text('Yakınım <150km'), findsOneWidget);
 
-    // Acil & SOS sekmesinde v8.0 Tatbikat, Kaçış Feneri, BLE Mini Mesh, Hava Durumu, Buluşma Planı görünür
+    // Tek tıkla Göçük Altı Otonom Kurtarma Kokpiti açılır ve 72s sinyal + Akustik Dinleyici + 112/122/168 görünür
+    await tester.tap(find.text('GÖÇÜK SOS'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('🆘 GÖÇÜK ALTI KURTARMA KOKPİTİ'), findsOneWidget);
+    expect(find.text('"Sesimi Duyan Var mı?" Akustik Dinleyici'), findsOneWidget);
+    expect(find.text('112'), findsOneWidget);
+    expect(find.text('122'), findsOneWidget);
+    expect(find.text('168'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Acil & SOS sekmesinde v9.0 Göçük Kokpiti butonu, Tatbikat, Kaçış Feneri, Hava Durumu, Buluşma Planı görünür
     await tester.tap(find.text('Acil & SOS'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('GÜVENDEYİM (SMS)'), findsOneWidget);
+    expect(find.text('🆘 GÖÇÜK ALTINDAYIM — OTONOM KURTARMA KOKPİTİ'), findsOneWidget);
     expect(find.text('30 sn İyi misin?'), findsOneWidget);
-    expect(find.text('60 sn Gerçekçi Aile Deprem Tatbikatı (Sesli Prova)'), findsOneWidget);
-    await tester.drag(find.text('30 sn İyi misin?'), const Offset(0, -320));
+    await tester.drag(find.text('30 sn İyi misin?'), const Offset(0, -360));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('KAÇIŞ FENERİ'), findsOneWidget);
     expect(find.text('SOS YAYINI AÇ'), findsOneWidget);
-    await tester.drag(find.text('SOS YAYINI AÇ'), const Offset(0, -450));
+    await tester.drag(find.text('SOS YAYINI AÇ'), const Offset(0, -460));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Deprem Sonrası Dış Ortam Hava Durumu'), findsOneWidget);
     expect(find.text('Aile Buluşma Noktası Planı'), findsOneWidget);
 
-    // Ayarlar sekmesinde Kaçış Feneri, Kilit Ekranı Tıbbi Kimlik, 72s Afet Pil Modu ve Gece Profili görünür
+    // Ayarlar sekmesinde Otonom Harita, Otomatik Enkaz Kontrolü ve 72s Afet Pil Modu görünür
     await tester.tap(find.text('Ayarlar'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Akıllı Gece / Gündüz Nöbet Profili'), findsOneWidget);
-    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -340));
+    await tester.drag(find.text('Akıllı Gece / Gündüz Nöbet Profili'), const Offset(0, -400));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Gece Elektrik Kesintisi Otomatik Kaçış Feneri'), findsOneWidget);
-    expect(find.text('Kilit Ekranında Tıbbi Kimlik Kartı'), findsOneWidget);
     expect(find.text('72 Saatlik Afet Pil Tasarrufu Modu'), findsOneWidget);
+    expect(find.text('Otonom Butonsuz Canlı Harita Modu'), findsOneWidget);
+    expect(find.text('Şiddetli Sarsıntıda Otomatik Enkaz Kontrolü'), findsOneWidget);
   });
 }

@@ -1,7 +1,7 @@
 name: deprem_uyari_sistemi
 description: Türkiye Anlık Deprem Takip, Sismik Radar ve Erken Uyarı Sistemi
 publish_to: 'none'
-version: 8.0.1+12
+version: 9.0.0+13
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

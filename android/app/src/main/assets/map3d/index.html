@@ -826,16 +826,109 @@
       white-space: nowrap;
       box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
     }
+
+    /* v9.0 Otonom Butonsuz Harita — Deprem Üzerine Tıklayınca Açılan Şık Bilgi Kartı */
+    #eq-tap-card {
+      pointer-events: auto;
+      width: 100%;
+      max-width: 540px;
+      margin: 0 auto 6px auto;
+      background: rgba(7, 13, 25, 0.94);
+      border: 1.4px solid rgba(56, 189, 248, 0.55);
+      border-radius: 16px;
+      padding: 10px 12px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    #eq-tap-card.hidden {
+      display: none;
+    }
+
+    .tap-card-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .tap-mag-box {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      font-weight: 900;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+    }
+
+    .tap-info-col {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .tap-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tap-meta {
+      font-size: 10.5px;
+      color: #9bb4d6;
+      margin-top: 2px;
+      line-height: 1.35;
+    }
+
+    .tap-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .mini-pill.sos-pill {
+      background: rgba(255, 30, 86, 0.92);
+      color: #ffffff;
+      border: 1px solid rgba(255, 160, 180, 0.75);
+      box-shadow: 0 0 14px rgba(255, 30, 86, 0.55);
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div id="loading-badge">LIVING EARTH APEX 3D HARİTA v8.0 YÜKLENİYOR...</div>
+  <div id="loading-badge">OTONOM CANLI 3D DEPREM HARİTASI v9.0 YÜKLENİYOR...</div>
 
-  <!-- YALNIZCA ALTTA KONTROL, ARAMA, YERALTI KESİTİ, P/S DALGA VE SİSMOGRAF ŞERİDİ (ÜST %100 TEMİZ!) -->
+  <!-- v9.0 SIFIR-BUTON OTONOM HARİTA: Ekranda kalabalık buton yok; deprem noktasına dokununca bilgi kartı açılır! -->
   <div id="bottom-container">
     <div id="wave-banner" class="hidden"></div>
     <div id="toast-msg" class="hidden"></div>
+
+    <!-- Deprem Üzerine Tıklayınca veya Yeni Depremde Otomatik Açılan Bilgi Kartı -->
+    <div id="eq-tap-card" class="hidden">
+      <div class="tap-card-top">
+        <div id="tap-mag" class="tap-mag-box">4.5</div>
+        <div class="tap-info-col">
+          <div id="tap-title" class="tap-title">Deprem Merkezi</div>
+          <div id="tap-meta" class="tap-meta">Derinlik • Uzaklık • P/S Dalgası • Saat</div>
+        </div>
+        <button id="btn-tap-close" class="ctrl-btn" type="button">✕</button>
+      </div>
+      <div class="tap-actions">
+        <button id="btn-tap-hd" class="ctrl-btn active" type="button">🔎 HD Yakınlaş</button>
+        <button id="btn-tap-wave" class="ctrl-btn red" type="button">🌊 P/S Dalga</button>
+        <button id="btn-tap-speak" class="ctrl-btn cyan" type="button">🔊 Sesli Oku</button>
+        <button id="btn-tap-sos" class="ctrl-btn danger" type="button">🆘 Göçük SOS</button>
+      </div>
+    </div>
 
     <!-- Tıklanabilir Canlı Fay Segmenti / Uzun Bas Risk Analizi Kartı -->
     <div id="fault-card" class="hidden">
@@ -855,22 +948,20 @@
       <canvas id="depth-canvas" width="640" height="108"></canvas>
     </div>
 
-    <!-- Canlı Sismograf Nabız & WebSocket Bağlantı Şeridi -->
-    <div id="seismo-strip-wrap">
+    <!-- Canlı Sismograf Nabız Şeridi (Yalnızca Menü Açıldığında Görünür — Harita %100 Temiz) -->
+    <div id="seismo-strip-wrap" class="hidden">
       <span id="ws-status-pill">● WS BAĞLANIYOR</span>
       <canvas id="seismo-canvas" width="420" height="18"></canvas>
       <span id="seismo-readout">0.00g</span>
     </div>
 
+    <!-- Fısıltı İnceliğinde Otonom Alt Tutamaç + Tek Tık Göçük SOS -->
     <div id="collapsed-bar">
       <button id="dock-handle" class="mini-pill" type="button">
         <span class="live-dot"></span>
-        <span id="handle-label">▲ Kontroller • Uydu HD</span>
+        <span id="handle-label">OTONOM CANLI • Menü ▲</span>
       </button>
-      <button id="btn-quick-search" class="mini-pill search-pill" type="button">🔍 Ara</button>
-      <button id="btn-quick-north" class="mini-pill" type="button">🧭 Düzelt</button>
-      <button id="btn-quick-shelters" class="mini-pill shelter-pill" type="button">🏥 Toplanma</button>
-      <button id="btn-quick-gps" class="mini-pill accent" type="button">📍 Konumum</button>
+      <button id="btn-quick-sos" class="mini-pill sos-pill" type="button">🆘 GÖÇÜK SOS</button>
       <button id="btn-align-pip" class="mini-pill" type="button" title="Video/PiP çakışmasını önlemek için sola yasla">◀</button>
     </div>
 
@@ -1041,6 +1132,11 @@
       const loadingEl = document.getElementById('loading-badge');
       const toastEl = document.getElementById('toast-msg');
       const waveBannerEl = document.getElementById('wave-banner');
+      const eqTapCardEl = document.getElementById('eq-tap-card');
+      const tapMagEl = document.getElementById('tap-mag');
+      const tapTitleEl = document.getElementById('tap-title');
+      const tapMetaEl = document.getElementById('tap-meta');
+      const seismoStripWrapEl = document.getElementById('seismo-strip-wrap');
       const depthPanelEl = document.getElementById('depth-panel');
       const depthPanelTitleEl = document.getElementById('depth-panel-title');
       const depthCanvasEl = document.getElementById('depth-canvas');
@@ -1058,6 +1154,68 @@
       const searchPanelEl = document.getElementById('search-panel');
       const searchInputEl = document.getElementById('search-input');
       const searchResultsEl = document.getElementById('search-results');
+
+      function openRubbleSosFromMap() {
+        try {
+          if (window.AndroidMapBridge && typeof window.AndroidMapBridge.openSosCockpit === 'function') {
+            window.AndroidMapBridge.openSosCockpit();
+            return;
+          }
+        } catch (_) {}
+        showToast('🆘 Göçük Altı SOS Kokpiti açılıyor...');
+      }
+
+      function hideEqTapCard() {
+        if (eqTapCardEl) eqTapCardEl.classList.add('hidden');
+      }
+
+      function severityLabelTr(mag) {
+        if (mag >= 6.0) return 'ÇOK ŞİDDETLİ';
+        if (mag >= 5.0) return 'ŞİDDETLİ';
+        if (mag >= 4.0) return 'ORTA';
+        if (mag >= 3.0) return 'HAFİF';
+        return 'MİKRO';
+      }
+
+      function showEqTapCard(eq) {
+        if (!eq || !eqTapCardEl) return;
+        const mag = Number(eq.mag) || 0;
+        const depth = Math.max(1, Number(eq.depth) || 7.0);
+        const col = colorForMag(mag);
+        const distKm = Math.round(haversineKm(eq.lat, eq.lon, userLoc.lat, userLoc.lon));
+        const hypoKm = Math.sqrt(distKm * distKm + depth * depth);
+        const pSec = Math.max(1, Math.round(hypoKm / 6.0));
+        const sSec = Math.max(2, Math.round(hypoKm / 3.5));
+        const locLabel = userLoc.isGps ? 'Konumunuza' : (userLoc.name + ' iline');
+
+        tapMagEl.textContent = mag.toFixed(1);
+        tapMagEl.style.background = col;
+        tapMagEl.style.color = mag >= 4.0 ? '#ffffff' : '#05080f';
+        tapTitleEl.textContent = eq.title + ' • ' + severityLabelTr(mag);
+        tapMetaEl.textContent =
+          'Derinlik: ' + depth.toFixed(1) + ' km  •  ' + locLabel + ' ' + distKm + ' km  •  ' +
+          'P/S: ' + pSec + 'sn / ' + sSec + 'sn  •  ' + (eq.time || '') + ' (' + (eq.provider || 'Canlı') + ')';
+        eqTapCardEl.style.borderColor = col;
+        eqTapCardEl.classList.remove('hidden');
+      }
+
+      function speakEarthquakeInfo(eq) {
+        if (!eq) return;
+        const magStr = Number(eq.mag).toFixed(1).replace('.', ' nokta ');
+        const distKm = Math.round(haversineKm(eq.lat, eq.lon, userLoc.lat, userLoc.lon));
+        const depthStr = Number(eq.depth || 7).toFixed(1).replace('.', ' nokta ');
+        const text =
+          eq.title + ' bölgesinde ' + magStr + ' büyüklüğünde deprem. ' +
+          'Derinlik ' + depthStr + ' kilometre. Bulunduğunuz konuma uzaklığı ' + distKm + ' kilometre.';
+        try {
+          if (window.AndroidMapBridge && typeof window.AndroidMapBridge.speakText === 'function') {
+            window.AndroidMapBridge.speakText(text);
+            showToast('🔊 Deprem bilgisi sesli okunuyor');
+            return;
+          }
+        } catch (_) {}
+        sonifyEarthquake(eq);
+      }
 
       const TR_PLACES = [
         { name: 'İstanbul', lat: 41.0082, lon: 28.9784 },
@@ -1204,7 +1362,12 @@
         dockOpen = open;
         dockEl.classList.toggle('hidden', !open);
         collapsedBarEl.classList.toggle('hidden', open);
-        if (!open) setSearchOpen(false);
+        if (seismoStripWrapEl) seismoStripWrapEl.classList.toggle('hidden', !open);
+        if (open) {
+          hideEqTapCard();
+        } else {
+          setSearchOpen(false);
+        }
       }
 
       function setSearchOpen(open) {
@@ -1220,13 +1383,17 @@
       }
 
       function updateHandleLabel() {
+        if (focusedEq) {
+          handleLabelEl.textContent =
+            'OTONOM • M' + Number(focusedEq.mag).toFixed(1) + ' • Menü ▲';
+          return;
+        }
         const modeText = currentMode === 'satellite'
           ? 'Uydu HD'
           : currentMode === 'street'
           ? 'Sokak HD'
           : '3D Karanlık';
-        const locTag = userLoc.isGps ? 'GPS' : userLoc.name;
-        handleLabelEl.textContent = '▲ ' + modeText + ' • ' + locTag;
+        handleLabelEl.textContent = 'OTONOM • ' + modeText + ' • Menü ▲';
       }
 
       const faultLinesGeoJson = {
@@ -1270,21 +1437,23 @@
         ]
       };
 
+      const autoPilotEnabled = payload.autoPilot !== false;
       const startAtRoute = Boolean(initialRouteTarget);
-      const startAtGps = !startAtRoute && !hasExplicitEqFocus && (userLoc.isGps || payload.focusMode === 'gps');
+      const startAtEqAuto = !startAtRoute && Boolean(focusedEq) && (hasExplicitEqFocus || autoPilotEnabled);
+      const startAtGps = !startAtRoute && !startAtEqAuto && (userLoc.isGps || payload.focusMode === 'gps');
       const initialCenter = startAtRoute
         ? [initialRouteTarget.lon, initialRouteTarget.lat]
+        : startAtEqAuto
+        ? [focusedEq.lon, focusedEq.lat]
         : startAtGps
         ? [userLoc.lon, userLoc.lat]
-        : focusedEq
-        ? [focusedEq.lon, focusedEq.lat]
         : [userLoc.lon, userLoc.lat];
       const initialZoom = startAtRoute
         ? 16.4
+        : startAtEqAuto
+        ? 10.8
         : startAtGps
         ? (userLoc.isGps ? 16.5 : 12.2)
-        : focusedEq
-        ? 11.2
         : 6.2;
 
       map = new maplibregl.Map({
@@ -1358,8 +1527,9 @@
 
         if (initialRouteTarget) {
           drawWalkingRouteTo(initialRouteTarget);
-        } else if (hasExplicitEqFocus && focusedEq) {
+        } else if (startAtEqAuto && focusedEq) {
           startWaveSimulation(focusedEq);
+          showEqTapCard(focusedEq);
         } else if (userLoc.isGps && startAtGps) {
           showToast('📍 Canlı GPS konumunuza odaklandı • Harita düz (0°)');
         }
@@ -1403,7 +1573,17 @@
           handleMeasureClick(ev.lngLat);
           return;
         }
-        setDockOpen(!dockOpen);
+        if (dockOpen) {
+          setDockOpen(false);
+          return;
+        }
+        if (eqTapCardEl && !eqTapCardEl.classList.contains('hidden')) {
+          hideEqTapCard();
+          return;
+        }
+        if (faultCardEl && !faultCardEl.classList.contains('hidden')) {
+          faultCardEl.classList.add('hidden');
+        }
       });
 
       let tileRetryTimer = null;
@@ -2370,8 +2550,9 @@
 
           el.addEventListener('click', function (ev) {
             ev.stopPropagation();
-            focusEarthquake(eq, 11.8);
-            setDockOpen(true);
+            focusEarthquake(eq, 11.4);
+            setDockOpen(false);
+            showEqTapCard(eq);
           });
 
           new maplibregl.Marker({ element: el, anchor: 'center' })
@@ -2867,8 +3048,9 @@
           '<div class="eq-dot" style="width:' + size + 'px;height:' + size + 'px;background:' + color + ';color:' + (eq.mag >= 4.0 ? '#fff' : '#05080f') + ';font-size:' + (size >= 31 ? '11.5px' : '9.5px') + ';">' + Number(eq.mag).toFixed(1) + '</div>';
         el.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          focusEarthquake(eq, 11.8);
-          setDockOpen(true);
+          focusEarthquake(eq, 11.4);
+          setDockOpen(false);
+          showEqTapCard(eq);
         });
         new maplibregl.Marker({ element: el, anchor: 'center' })
           .setLngLat([eq.lon, eq.lat])
@@ -2885,8 +3067,10 @@
           if (map.getSource('eq-pillars-src')) map.getSource('eq-pillars-src').setData(buildPillarsGeoJson());
           if (map.getSource('eq-heatmap-src')) map.getSource('eq-heatmap-src').setData(buildHeatmapGeoJson());
           if (map.getSource('family-shields')) map.getSource('family-shields').setData(buildFamilyShieldsGeoJson());
-          focusEarthquake(eq, 9.8);
+          focusEarthquake(eq, 10.6);
           startWaveSimulation(eq);
+          setDockOpen(false);
+          showEqTapCard(eq);
           showToast('⚡ CANLI DEPREM: M ' + Number(eq.mag).toFixed(1) + ' • ' + eq.title);
         }
       }
@@ -3232,13 +3416,33 @@
         showToast('🧭 Harita Kuzeye ve düz kuşbakışı açıya (0°) hizalandı');
       }
 
-      // ==================== ALT BUTON OLAYLARI ====================
+      // ==================== ALT BUTON & BİLGİ KARTI OLAYLARI ====================
       handleEl.addEventListener('click', function () { setDockOpen(true); });
-      document.getElementById('btn-quick-search').addEventListener('click', function () {
-        stopTimelapse(true);
-        setSearchOpen(true);
+      document.getElementById('btn-quick-sos').addEventListener('click', openRubbleSosFromMap);
+      document.getElementById('btn-tap-close').addEventListener('click', hideEqTapCard);
+      document.getElementById('btn-tap-sos').addEventListener('click', openRubbleSosFromMap);
+      document.getElementById('btn-tap-speak').addEventListener('click', function () {
+        speakEarthquakeInfo(focusedEq || earthquakes[0]);
       });
-      document.getElementById('btn-quick-north').addEventListener('click', resetNorthFlat);
+      document.getElementById('btn-tap-hd').addEventListener('click', function () {
+        stopTimelapse(true);
+        tileRetryAttempt = 0;
+        disableTerrainNow();
+        if (focusedEq) {
+          focusEarthquake(focusedEq, 17.2);
+          hideEqTapCard();
+          showToast('🔎 HD bina & sokak yakınlaştırması yüklendi');
+        }
+      });
+      document.getElementById('btn-tap-wave').addEventListener('click', function () {
+        stopTimelapse(true);
+        if (waveActive) {
+          stopWaveSimulation();
+        } else if (focusedEq) {
+          startWaveSimulation(focusedEq);
+          map.flyTo({ center: [focusedEq.lon, focusedEq.lat], zoom: 9.2, pitch: is3DTilt ? 45 : 0, bearing: 0, speed: 1.3 });
+        }
+      });
       document.getElementById('btn-north').addEventListener('click', resetNorthFlat);
       document.getElementById('btn-align-pip').addEventListener('click', function () {
         pipLeftMode = !pipLeftMode;
@@ -3312,21 +3516,6 @@
         this.classList.toggle('active', showTerrain3D);
         lastTerrainState = null;
         syncSmartTerrain();
-      });
-      document.getElementById('btn-quick-gps').addEventListener('click', function () {
-        stopTimelapse(true);
-        focusMyLocation();
-      });
-      document.getElementById('btn-quick-shelters').addEventListener('click', function () {
-        stopTimelapse(true);
-        showShelters = true;
-        document.getElementById('btn-shelters').classList.add('active');
-        if (shelters.length === 0) {
-          fetchLiveSheltersAroundUser();
-        } else {
-          mountShelterMarkers();
-          drawWalkingRouteTo(shelters[0]);
-        }
       });
       document.getElementById('btn-hide-dock').addEventListener('click', function () { setDockOpen(false); });
       document.getElementById('btn-back').addEventListener('click', function () {

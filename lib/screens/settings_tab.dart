@@ -255,6 +255,68 @@ class SettingsTab extends StatelessWidget {
                 value: settings.disasterBatteryMode,
                 onChanged: (v) => onChanged(settings.copyWith(disasterBatteryMode: v)),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Otonom Butonsuz Canlı Harita Modu'),
+                subtitle: const Text(
+                  'Harita kalabalık butonsuz açılır, son depreme otomatik odaklanır; noktaya dokununca bilgi verir',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.autoPilotMapEnabled,
+                onChanged: (v) => onChanged(settings.copyWith(autoPilotMapEnabled: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Şiddetli Sarsıntıda Otomatik Enkaz Kontrolü'),
+                subtitle: const Text(
+                  'Cihazda ≥ 0.38g şiddetli sarsıntı algılanırsa "İyi misin?" sayacını açar; yanıt yoksa Göçük SOS başlar',
+                  style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                value: settings.autoRubbleOnHeavyShake,
+                onChanged: (v) => onChanged(settings.copyWith(autoRubbleOnHeavyShake: v)),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.apartment_rounded, color: RadarColors.warningAmber),
+                title: const Text('Bina / Kat / Daire Notu (Göçük Altı İçin)'),
+                subtitle: Text(
+                  settings.residenceFloorNote.isNotEmpty
+                      ? settings.residenceFloorNote
+                      : 'Henüz girilmedi — GPS çekmese bile SMS ve kilit ekranında görünür',
+                  style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
+                ),
+                trailing: const Icon(Icons.edit_outlined, size: 19),
+                onTap: () async {
+                  final ctrl = TextEditingController(text: settings.residenceFloorNote);
+                  final saved = await showDialog<String>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: RadarColors.surface,
+                      title: const Text('Bina / Kat / Daire Notu'),
+                      content: TextField(
+                        controller: ctrl,
+                        decoration: const InputDecoration(
+                          hintText: 'örn. 3. Kat, Daire 7 — Arka Cephe',
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('İptal'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+                          child: const Text('Kaydet'),
+                        ),
+                      ],
+                    ),
+                  );
+                  ctrl.dispose();
+                  if (saved != null) {
+                    onChanged(settings.copyWith(residenceFloorNote: saved));
+                  }
+                },
+              ),
               const Divider(color: RadarColors.border),
               ListTile(
                 contentPadding: EdgeInsets.zero,

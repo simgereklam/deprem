@@ -56,6 +56,7 @@ class EmergencyToolsTab extends StatefulWidget {
   final VoidCallback onClearBlackbox;
   final VoidCallback onShareSeismicReport;
   final VoidCallback onOpenSafetyCheckin;
+  final VoidCallback onOpenRubbleSos;
   final VoidCallback onOpenPostQuakeCoach;
   final VoidCallback onOpenDrill;
   final ValueChanged<String> onSpeakText;
@@ -132,6 +133,7 @@ class EmergencyToolsTab extends StatefulWidget {
     required this.onClearBlackbox,
     required this.onShareSeismicReport,
     required this.onOpenSafetyCheckin,
+    required this.onOpenRubbleSos,
     required this.onOpenPostQuakeCoach,
     required this.onOpenDrill,
     required this.onSpeakText,
@@ -329,6 +331,27 @@ class _EmergencyToolsTabState extends State<EmergencyToolsTab> {
                     label: const Text(
                       'WhatsApp ile Konum & Pil Bilgisi Paylaş',
                       style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF9F1239),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                        side: const BorderSide(color: RadarColors.criticalRed, width: 1.4),
+                      ),
+                    ),
+                    onPressed: widget.onOpenRubbleSos,
+                    icon: const Icon(Icons.emergency_share_rounded, size: 20),
+                    label: const Text(
+                      '🆘 GÖÇÜK ALTINDAYIM — OTONOM KURTARMA KOKPİTİ',
+                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
                     ),
                   ),
                 ),

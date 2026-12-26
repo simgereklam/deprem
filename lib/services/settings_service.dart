@@ -30,6 +30,10 @@ class SettingsService {
   static const _kAutoEscapeFlashlight = 'radar_auto_escape_flashlight';
   static const _kLockscreenMedical = 'radar_lockscreen_medical';
   static const _kDisasterBattery = 'radar_disaster_battery';
+  static const _kAutoPilotMap = 'radar_auto_pilot_map';
+  static const _kAutoRubbleShake = 'radar_auto_rubble_shake';
+  static const _kResidenceFloorNote = 'radar_residence_floor_note';
+  static const _kLastGpsMs = 'radar_last_gps_ms';
   static const _kBuildingProfile = 'radar_building_profile';
   static const _kFamilyCities = 'radar_family_cities';
   static const _kEmergencyContacts = 'radar_emergency_contacts';
@@ -110,6 +114,8 @@ class SettingsService {
         }
       }
 
+      final lastGpsMs = prefs.getInt(_kLastGpsMs);
+
       return AppSettings(
         provider: EarthquakeProvider.fromKey(prefs.getString(_kProvider)),
         minDisplayMagnitude: prefs.getDouble(_kMinMag) ?? 3.0,
@@ -136,6 +142,12 @@ class SettingsService {
         autoEscapeFlashlight: prefs.getBool(_kAutoEscapeFlashlight) ?? true,
         lockscreenMedicalCardEnabled: prefs.getBool(_kLockscreenMedical) ?? false,
         disasterBatteryMode: prefs.getBool(_kDisasterBattery) ?? false,
+        autoPilotMapEnabled: prefs.getBool(_kAutoPilotMap) ?? true,
+        autoRubbleOnHeavyShake: prefs.getBool(_kAutoRubbleShake) ?? true,
+        residenceFloorNote: prefs.getString(_kResidenceFloorNote) ?? '',
+        lastGpsTimestampUtc: lastGpsMs != null
+            ? DateTime.fromMillisecondsSinceEpoch(lastGpsMs, isUtc: true)
+            : null,
         buildingProfile: building,
         familyCityNames: familyCities,
         emergencyContacts: contacts,
@@ -198,6 +210,13 @@ class SettingsService {
         prefs.setBool(_kAutoEscapeFlashlight, settings.autoEscapeFlashlight),
         prefs.setBool(_kLockscreenMedical, settings.lockscreenMedicalCardEnabled),
         prefs.setBool(_kDisasterBattery, settings.disasterBatteryMode),
+        prefs.setBool(_kAutoPilotMap, settings.autoPilotMapEnabled),
+        prefs.setBool(_kAutoRubbleShake, settings.autoRubbleOnHeavyShake),
+        prefs.setString(_kResidenceFloorNote, settings.residenceFloorNote),
+        if (settings.lastGpsTimestampUtc != null)
+          prefs.setInt(_kLastGpsMs, settings.lastGpsTimestampUtc!.millisecondsSinceEpoch)
+        else
+          prefs.remove(_kLastGpsMs),
         prefs.setString(_kBuildingProfile, buildingJson),
         prefs.setStringList(_kFamilyCities, settings.familyCityNames),
         prefs.setString(_kEmergencyContacts, contactsJson),

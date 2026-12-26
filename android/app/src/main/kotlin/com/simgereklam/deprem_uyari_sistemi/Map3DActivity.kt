@@ -13,8 +13,10 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -29,21 +31,23 @@ import java.util.Locale
 import kotlin.math.sqrt
 
 /**
- * Yatay tam ekran 60 FPS GPU donanım hızlandırmalı 3D Living Earth Haritası (MapLibre GL).
- * - Gerçek 3D Arazi Kabartması (DEM), Google HD Uydu/Hibrit (zoom 20), 3D binalar, canlı ısı haritası & sütunlar.
- * - Canlı donanım Pusula (TYPE_ROTATION_VECTOR) ve Canlı İvmeölçer Sismograf verisini haritaya anlık aktarır.
- * - Üst ekranda hiçbir buton yoktur; tüm kontroller alttadır ve dokununca açılır.
+ * Yatay tam ekran 60 FPS GPU donanım hızlandırmalı Otonom 3D Living Earth Haritası (MapLibre GL).
+ * - Butonsuz tam ekran otonom mod: yeni depremde otomatik merkez üssüne uçar, dokununca bilgi kartı açar.
+ * - Tek tık SOS köprüsüyle Göçük Altı Süper Kurtarma Kokpitini doğrudan başlatır.
  */
 class Map3DActivity : Activity(), SensorEventListener {
 
     companion object {
         const val EXTRA_PAYLOAD_JSON = "payload_json"
+        const val RESULT_OPEN_SOS = 9091
         private const val MAP_ASSET_URL = "file:///android_asset/map3d/index.html"
     }
 
     private var webView: WebView? = null
     private var initialPayloadJson: String = "{}"
     private var sensorManager: SensorManager? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady: Boolean = false
     private val rotMatrix = FloatArray(9)
     private val orientation = FloatArray(3)
     private val grav = floatArrayOf(0f, 0f, 9.81f)
@@ -212,6 +216,31 @@ class Map3DActivity : Activity(), SensorEventListener {
             .toString()
     }
 
+    private fun speakTurkish(text: String) {
+        if (text.isBlank()) return
+        try {
+            if (tts == null) {
+                tts = TextToSpeech(applicationContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
+                        tts?.language = Locale.forLanguageTag("tr-TR")
+                        tts?.setSpeechRate(1.0f)
+                        tts?.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "map3d_info")
+                    }
+                }
+            } else if (ttsReady) {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "map3d_info")
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     inner class MapBridge {
         @JavascriptInterface
         fun getInitialPayload(): String = initialPayloadJson
@@ -221,6 +250,19 @@ class Map3DActivity : Activity(), SensorEventListener {
 
         @JavascriptInterface
         fun getCompassHeading(): Double = latestHeadingDeg
+
+        @JavascriptInterface
+        fun speakText(text: String) {
+            runOnUiThread { speakTurkish(text) }
+        }
+
+        @JavascriptInterface
+        fun openSosCockpit() {
+            runOnUiThread {
+                setResult(RESULT_OPEN_SOS)
+                finish()
+            }
+        }
 
         @JavascriptInterface
         fun closeMap() {
@@ -256,6 +298,12 @@ class Map3DActivity : Activity(), SensorEventListener {
 
     override fun onDestroy() {
         unregisterLiveSensors()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        tts = null
         webView?.apply {
             loadUrl("about:blank")
             destroy()

@@ -22,10 +22,11 @@ import 'earthquake_drill_screen.dart';
 import 'emergency_alert_screen.dart';
 import 'emergency_tools_tab.dart';
 import 'fullscreen_map_screen.dart';
+import 'rubble_sos_screen.dart';
 import 'safety_checkin_screen.dart';
 import 'settings_tab.dart';
 
-/// Anadolu Deprem Radarı v8.0 Apex ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
+/// Anadolu Deprem Radarı v9.0 Otonom Kurtarma ana kontrol ekranı (100% ücretsiz, sunucusuz, çevrimdışı dayanıklı).
 class RadarHomeScreen extends StatefulWidget {
   final EarthquakeService? earthquakeService;
   final SettingsService? settingsService;
@@ -103,6 +104,10 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   Timer? _blePollTimer;
   Timer? _geigerTimer;
   bool _alertDialogOpen = false;
+  bool _rubbleCockpitOpen = false;
+  bool _safetyCheckinOpen = false;
+  int _heavyShakeStreak = 0;
+  DateTime? _lastHeavyShakeTriggerUtc;
 
   // Canlı STA/LTA donanım sismografı, manyetik pusula & 5× ses tuşu panik akışı
   final List<double> _seismographSamples = List<double>.filled(60, 0.0, growable: true);
@@ -151,18 +156,13 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   void _startPanicListener() {
     _panicSub = _nativeMonitor.panicStream().listen(
-      (_) {
+      (event) {
         if (!mounted) return;
-        _activateAutoRescueMode();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: RadarColors.criticalRed,
-            content: Text(
-              '5× Ses Tuşu Panik SOS Algılandı! Düdük, SOS Flaş ve BLE Enkaz Yayını başlatıldı!',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        );
+        if (event == 'map_sos_trigger') {
+          _openRubbleSosCockpit(autoStart: false);
+          return;
+        }
+        _openRubbleSosCockpit(autoStart: true);
       },
       onError: (_) {},
     );
@@ -253,6 +253,9 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       _lastUpdatedUtc = DateTime.now().toUtc();
     });
     _syncLatestToHomeWidget(eq);
+    if (_settings.autoPilotMapEnabled) {
+      _focusEarthquakeOnMap(eq);
+    }
 
     final ageMin = DateTime.now().toUtc().difference(eq.dateTime.toUtc()).inMinutes;
     if (isNew && _hasSeededHistory && ageMin <= 15 && _shouldTriggerAlarm(eq)) {
@@ -277,6 +280,23 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           }
           _seismographSamples.add(sample.gForce);
         });
+
+        // v9.0 Şiddetli sarsıntıda (≥ 0.38g ardışık) otomatik "İyi misin?" -> Göçük Altı Kurtarma
+        if (_settings.autoRubbleOnHeavyShake && !_safetyCheckinOpen && !_rubbleCockpitOpen) {
+          if (sample.gForce >= 0.38) {
+            _heavyShakeStreak++;
+            final nowUtc = DateTime.now().toUtc();
+            final cooledDown = _lastHeavyShakeTriggerUtc == null ||
+                nowUtc.difference(_lastHeavyShakeTriggerUtc!).inSeconds >= 90;
+            if (_heavyShakeStreak >= 2 && cooledDown) {
+              _heavyShakeStreak = 0;
+              _lastHeavyShakeTriggerUtc = nowUtc;
+              _openSafetyCheckin();
+            }
+          } else {
+            _heavyShakeStreak = 0;
+          }
+        }
       },
       onError: (_) {},
     );
@@ -380,6 +400,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         selectedCityName: nearest.name,
         gpsLat: fix.latitude,
         gpsLon: fix.longitude,
+        lastGpsTimestampUtc: DateTime.now().toUtc(),
       );
       setState(() {
         _settings = updated;
@@ -489,6 +510,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
         }
       }
 
+      final prevTopId = _allEarthquakes.isNotEmpty ? _allEarthquakes.first.id : null;
       setState(() {
         _allEarthquakes = result.earthquakes;
         _activeProvider = result.activeProvider;
@@ -501,7 +523,12 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       });
 
       if (result.earthquakes.isNotEmpty) {
-        _syncLatestToHomeWidget(result.earthquakes.first);
+        final topEq = result.earthquakes.first;
+        _syncLatestToHomeWidget(topEq);
+        if (_settings.autoPilotMapEnabled &&
+            (_focusedEarthquake == null || topEq.id != prevTopId)) {
+          _focusEarthquakeOnMap(topEq);
+        }
       }
 
       if (alarmCandidate != null) {
@@ -600,7 +627,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       'shelters': _nearbyShelters.map((s) => s.toJson()).toList(),
       'routeToShelter': routeToShelter?.toJson(),
       'focusedId': focus?.id,
-      'focusMode': focus != null ? 'earthquake' : 'gps',
+      'focusMode': focus != null ? 'earthquake' : (_settings.autoPilotMapEnabled ? 'auto' : 'gps'),
+      'autoPilot': _settings.autoPilotMapEnabled,
       'showFaultLines': _settings.showFaultLines,
       'alarmThreshold': _settings.effectiveAlarmThreshold,
     });
@@ -677,14 +705,20 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
       if (med.medications.isNotEmpty) 'İlaç: ${med.medications}',
     ];
     final medLine = medParts.isNotEmpty ? '\nTıbbi Bilgi: ${medParts.join(" • ")}' : '';
+    final floorLine = _settings.residenceFloorNote.trim().isNotEmpty
+        ? '\nBina/Kat: ${_settings.residenceFloorNote.trim()}'
+        : '';
+    final gpsAgeLine = _settings.lastGpsTimestampUtc != null
+        ? ' (Son GPS: ${_settings.lastGpsTimeLabelTr})'
+        : '';
 
     if (isHelp) {
-      return 'ACİL YARDIM LAZIM! Deprem sonrası yardım bekliyorum.\n'
-          'Konumum (${_settings.effectiveLocationLabel}): $mapUrl$batteryText$medLine\n'
-          '(Anadolu Deprem Radarı SOS)';
+      return 'ACİL YARDIM LAZIM! Göçük / deprem sonrası yardım bekliyorum.\n'
+          'Konumum (${_settings.effectiveLocationLabel})$gpsAgeLine: $mapUrl$batteryText$floorLine$medLine\n'
+          '(Anadolu Deprem Radarı Otonom SOS)';
     }
     return 'GÜVENDEYİM, durumum iyi. Merak etmeyin.\n'
-        'Konumum (${_settings.effectiveLocationLabel}): $mapUrl$batteryText';
+        'Konumum (${_settings.effectiveLocationLabel})$gpsAgeLine: $mapUrl$batteryText';
   }
 
   Future<void> _sendEmergencySms({required bool isHelp}) async {
@@ -693,8 +727,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     await _nativeMonitor.openSmsComposer(phones, msg);
   }
 
-  Future<void> _sendEmergencyWhatsApp() async {
-    final msg = await _buildEmergencyStatusMessage(isHelp: false);
+  Future<void> _sendEmergencyWhatsApp({bool isHelp = false}) async {
+    final msg = await _buildEmergencyStatusMessage(isHelp: isHelp);
     final phone = _settings.emergencyContacts.isNotEmpty
         ? _settings.emergencyContacts.first.phone
         : '';
@@ -797,32 +831,48 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
     }
   }
 
-  Future<void> _activateAutoRescueMode() async {
-    if (!_isWhistlePlaying) {
-      await _toggleWhistle();
+  Future<void> _openRubbleSosCockpit({bool autoStart = false}) async {
+    if (!mounted || _rubbleCockpitOpen) return;
+    _rubbleCockpitOpen = true;
+    final battery = await _nativeMonitor.getBatteryLevel();
+    if (!mounted) {
+      _rubbleCockpitOpen = false;
+      return;
     }
-    if (!_isSosFlashActive) {
-      await _toggleSosFlash();
-    }
-    if (!_isBleBroadcasting) {
-      await _toggleBleBroadcast();
-    }
-    await _nativeMonitor.speakTurkish(
-      'Otomatik enkaz kurtarma başlatıldı! Kurtarma düdüğü, S O S flaş ve Bluetooth sinyali aktif.',
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RubbleSosScreen(
+          settings: _settings,
+          alarmService: _alarmService,
+          nativeMonitor: _nativeMonitor,
+          batteryLevel: battery,
+          autoStartRescue: autoStart,
+          onSendHelpSms: () => _sendEmergencySms(isHelp: true),
+          onSendHelpWhatsApp: () => _sendEmergencyWhatsApp(isHelp: true),
+          onCallPhone: (phone) => _nativeMonitor.openDialer(phone),
+          onUpdateFloorNote: (note) => _updateSettings(
+            _settings.copyWith(residenceFloorNote: note),
+          ),
+        ),
+      ),
     );
+    _rubbleCockpitOpen = false;
+    await _refreshNativeStatus();
   }
 
-  void _openSafetyCheckin() {
-    if (!mounted) return;
-    Navigator.of(context).push(
+  Future<void> _openSafetyCheckin() async {
+    if (!mounted || _safetyCheckinOpen) return;
+    _safetyCheckinOpen = true;
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => SafetyCheckinScreen(
-          onTriggerAutoRescue: _activateAutoRescueMode,
+          onTriggerAutoRescue: () => _openRubbleSosCockpit(autoStart: true),
           onSendSafeSms: () => _sendEmergencySms(isHelp: false),
           onSpeak: (text) => _nativeMonitor.speakTurkish(text),
         ),
       ),
     );
+    _safetyCheckinOpen = false;
   }
 
   void _openPostQuakeCoach() {
@@ -1123,11 +1173,11 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 ),
                 Text(
                   _settings.disasterBatteryMode
-                      ? 'Afet Pil Modu (60 sn) • v8.0 Apex'
+                      ? 'Afet Pil Modu (60 sn) • v9.0 Otonom'
                       : (_settings.backgroundMonitorEnabled
                           ? (_settings.nightProfileEnabled && _settings.isNightWindowNow
-                              ? 'Gece Nöbeti • v8.0 Apex'
-                              : '7/24 Korumalı • v8.0 Apex')
+                              ? 'Gece Nöbeti • v9.0 Otonom'
+                              : '7/24 Otonom • v9.0 Kurtarma')
                           : 'Türkiye Anlık Deprem Takibi'),
                   style: TextStyle(
                     fontSize: 10.5,
@@ -1144,6 +1194,42 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           ],
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _openRubbleSosCockpit(),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: RadarColors.criticalRed,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: RadarColors.criticalRed.withValues(alpha: 0.45),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.sos_rounded, size: 15, color: Colors.white),
+                    SizedBox(width: 3),
+                    Text(
+                      'SOS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           Container(
             margin: const EdgeInsets.symmetric(vertical: 12),
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -1239,6 +1325,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
             onClearBlackbox: _clearBlackboxEvents,
             onShareSeismicReport: _shareSeismicReport,
             onOpenSafetyCheckin: _openSafetyCheckin,
+            onOpenRubbleSos: () => _openRubbleSosCockpit(),
             onOpenPostQuakeCoach: _openPostQuakeCoach,
             onOpenDrill: _openEarthquakeDrill,
             onSpeakText: (text) => _nativeMonitor.speakTurkish(text),
@@ -1395,6 +1482,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
               mapStyle: _mapStyle,
               showFaultLines: _settings.showFaultLines,
               alarmThreshold: _settings.effectiveAlarmThreshold,
+              zeroUiMode: _settings.autoPilotMapEnabled,
               enableNetworkTiles: widget.enableNetworkTiles,
               onStyleChanged: (style) => setState(() => _mapStyle = style),
               onToggleFaultLines: () {
@@ -1403,6 +1491,7 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
                 );
               },
               onOpenFullScreen: () => _openFullScreenLandscapeMap(),
+              onOpenRubbleSos: () => _openRubbleSosCockpit(),
               onResetTurkeyView: _resetTurkeyMapView,
               onFocusMyLocation: _focusMyLocationOnMap,
               onFocusLatest: filtered.isNotEmpty

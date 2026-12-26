@@ -18,6 +18,9 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -34,12 +37,14 @@ import io.flutter.plugin.common.MethodChannel
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlin.math.log10
 import kotlin.math.sqrt
 
 /**
  * Flutter arayüzü ile 7/24 Android Deprem İzleme Servisi, Gerçek GPS Konumu,
  * Türkçe Sesli Uyarı (TTS), SOS Mors & Kaçış Kamera Flaşı, Kilit Ekranı Tıbbi Kimlik,
- * 5× Ses Tuşu Panik SOS, Acil SMS/WhatsApp, 3D Living Earth Haritası ve Donanım Sismografı köprüsü.
+ * 5× Ses Tuşu Panik SOS, Akustik Enkaz Dinleyici ("Sesimi Duyan Var mı?"),
+ * Acil SMS/WhatsApp, Otonom 3D Harita ve Donanım Sismografı köprüsü.
  */
 class MainActivity : FlutterActivity() {
 
@@ -48,9 +53,12 @@ class MainActivity : FlutterActivity() {
         private const val SEISMOGRAPH_CHANNEL = "com.simgereklam.deprem/seismograph"
         private const val COMPASS_CHANNEL = "com.simgereklam.deprem/compass"
         private const val PANIC_CHANNEL = "com.simgereklam.deprem/panic"
+        private const val ACOUSTIC_CHANNEL = "com.simgereklam.deprem/acoustic"
         private const val CHANNEL_MEDICAL_ID = "deprem_medical_id_channel"
         private const val NOTIF_ID_MEDICAL = 3003
         private const val REQ_PERMISSIONS = 5001
+        private const val REQ_AUDIO_PERMISSION = 5003
+        private const val REQ_MAP_3D = 6001
     }
 
     private var sensorStreamListener: SensorEventListener? = null
@@ -59,9 +67,15 @@ class MainActivity : FlutterActivity() {
     private var pendingLocationResult: MethodChannel.Result? = null
     private var geigerTone: android.media.ToneGenerator? = null
 
-    // 5× Fiziksel Ses Tuşu Panik SOS Tetikleyici
+    // 5× Fiziksel Ses Tuşu Panik SOS & 3D Harita SOS Tetikleyici
     private var panicEventSink: EventChannel.EventSink? = null
     private val volumePressTimestamps = ArrayDeque<Long>()
+
+    // "Sesimi Duyan Var mı?" Akustik Enkaz Dinleyicisi
+    private var acousticEventSink: EventChannel.EventSink? = null
+    @Volatile
+    private var acousticListenerRunning = false
+    private var acousticThread: Thread? = null
 
     // Türkçe Sesli Uyarı (TTS)
     private var tts: TextToSpeech? = null
@@ -169,6 +183,8 @@ class MainActivity : FlutterActivity() {
                                 "bleScanning" to bleSosManager.isScanning,
                                 "sosFlashlightActive" to sosTorchRunning,
                                 "steadyFlashlightActive" to steadyTorchRunning,
+                                "hasAudioPermission" to hasAudioPermission(),
+                                "acousticListenerActive" to acousticListenerRunning,
                                 "batteryLevel" to readBatteryLevel()
                             )
                         )
@@ -371,13 +387,33 @@ class MainActivity : FlutterActivity() {
                         result.success(shareText(message))
                     }
 
+                    "requestAudioPermission" -> {
+                        requestAudioPermission()
+                        result.success(hasAudioPermission())
+                    }
+
+                    "startAcousticRescueListener" -> {
+                        if (!hasAudioPermission()) {
+                            requestAudioPermission()
+                            result.success(false)
+                        } else {
+                            result.success(startAcousticRescueListener())
+                        }
+                    }
+
+                    "stopAcousticRescueListener" -> {
+                        stopAcousticRescueListener()
+                        result.success(true)
+                    }
+
                     "open3DMap" -> {
                         val payloadJson = call.argument<String>("payloadJson") ?: "{}"
                         val intent = Intent(this, Map3DActivity::class.java).apply {
                             putExtra(Map3DActivity.EXTRA_PAYLOAD_JSON, payloadJson)
                         }
                         try {
-                            startActivity(intent)
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQ_MAP_3D)
                             result.success(true)
                         } catch (_: Exception) {
                             result.success(false)
@@ -420,6 +456,27 @@ class MainActivity : FlutterActivity() {
                     panicEventSink = null
                 }
             })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, ACOUSTIC_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    acousticEventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    acousticEventSink = null
+                }
+            })
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_MAP_3D && resultCode == Map3DActivity.RESULT_OPEN_SOS) {
+            window.decorView.post {
+                panicEventSink?.success("map_sos_trigger")
+            }
+        }
     }
 
     // ==================== SABİT KAÇIŞ FENERİ & KİLİT EKRANI TIBBİ KİMLİK ====================
@@ -977,7 +1034,116 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // ==================== "SESİMİ DUYAN VAR MI?" AKUSTİK ENKAZ DİNLEYİCİSİ ====================
+    private fun hasAudioPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestAudioPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasAudioPermission()) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO_PERMISSION)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startAcousticRescueListener(): Boolean {
+        if (!hasAudioPermission()) return false
+        if (acousticListenerRunning) return true
+
+        val sampleRate = 8000
+        val minBuf = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuf <= 0) return false
+
+        val bufferSize = minBuf.coerceAtLeast(2048)
+        val recorder = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufferSize
+            )
+        } catch (_: Exception) {
+            return false
+        }
+
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            try {
+                recorder.release()
+            } catch (_: Exception) {
+            }
+            return false
+        }
+
+        acousticListenerRunning = true
+        acousticThread = thread(start = true, isDaemon = true, name = "AcousticRescueListener") {
+            val samples = ShortArray(1024)
+            var ambientRms = 900.0
+            var consecutiveLoud = 0
+            var lastTriggerMs = 0L
+            try {
+                recorder.startRecording()
+                while (acousticListenerRunning && !Thread.currentThread().isInterrupted) {
+                    val read = recorder.read(samples, 0, samples.size)
+                    if (read <= 0) {
+                        Thread.sleep(60)
+                        continue
+                    }
+                    var sumSq = 0.0
+                    for (i in 0 until read) {
+                        val s = samples[i].toDouble()
+                        sumSq += s * s
+                    }
+                    val rms = sqrt(sumSq / read.coerceAtLeast(1))
+                    val db = (20.0 * log10(rms.coerceAtLeast(1.0))).coerceIn(0.0, 96.0)
+                    val threshold = (ambientRms * 2.55).coerceAtLeast(3600.0)
+                    val now = System.currentTimeMillis()
+
+                    if (rms > threshold) {
+                        consecutiveLoud++
+                        if (consecutiveLoud >= 2 && (now - lastTriggerMs) > 9000L) {
+                            lastTriggerMs = now
+                            consecutiveLoud = 0
+                            window.decorView.post {
+                                acousticEventSink?.success(db)
+                            }
+                        }
+                    } else {
+                        consecutiveLoud = 0
+                        ambientRms = 0.94 * ambientRms + 0.06 * rms.coerceIn(300.0, 2600.0)
+                    }
+                    Thread.sleep(55)
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: Exception) {
+            } finally {
+                acousticListenerRunning = false
+                try {
+                    recorder.stop()
+                } catch (_: Exception) {
+                }
+                try {
+                    recorder.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return true
+    }
+
+    private fun stopAcousticRescueListener() {
+        acousticListenerRunning = false
+        acousticThread?.interrupt()
+        acousticThread = null
+    }
+
     override fun onDestroy() {
+        stopAcousticRescueListener()
         setSosFlashlight(false)
         setSteadyFlashlight(false)
         if (::bleSosManager.isInitialized) {

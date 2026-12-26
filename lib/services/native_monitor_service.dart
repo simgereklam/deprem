@@ -15,6 +15,8 @@ class NativeMonitorStatus {
   final bool bleScanning;
   final bool sosFlashlightActive;
   final bool steadyFlashlightActive;
+  final bool hasAudioPermission;
+  final bool acousticListenerActive;
   final int batteryLevel;
 
   const NativeMonitorStatus({
@@ -28,6 +30,8 @@ class NativeMonitorStatus {
     this.bleScanning = false,
     this.sosFlashlightActive = false,
     this.steadyFlashlightActive = false,
+    this.hasAudioPermission = false,
+    this.acousticListenerActive = false,
     this.batteryLevel = -1,
   });
 }
@@ -138,6 +142,7 @@ class NativeMonitorService {
   static const EventChannel _seismographChannel = EventChannel('com.simgereklam.deprem/seismograph');
   static const EventChannel _compassChannel = EventChannel('com.simgereklam.deprem/compass');
   static const EventChannel _panicChannel = EventChannel('com.simgereklam.deprem/panic');
+  static const EventChannel _acousticChannel = EventChannel('com.simgereklam.deprem/acoustic');
 
   Future<bool> syncConfig(AppSettings settings) async {
     final familyCitiesJson = json.encode(
@@ -190,6 +195,8 @@ class NativeMonitorService {
         bleScanning: map['bleScanning'] == true,
         sosFlashlightActive: map['sosFlashlightActive'] == true,
         steadyFlashlightActive: map['steadyFlashlightActive'] == true,
+        hasAudioPermission: map['hasAudioPermission'] == true,
+        acousticListenerActive: map['acousticListenerActive'] == true,
         batteryLevel: (map['batteryLevel'] as num?)?.toInt() ?? -1,
       );
     } catch (_) {
@@ -520,6 +527,41 @@ class NativeMonitorService {
       return _panicChannel.receiveBroadcastStream().map((event) => event.toString());
     } catch (_) {
       return const Stream<String>.empty();
+    }
+  }
+
+  Future<bool> requestAudioPermission() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('requestAudioPermission');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> startAcousticRescueListener() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startAcousticRescueListener');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> stopAcousticRescueListener() async {
+    try {
+      await _channel.invokeMethod<void>('stopAcousticRescueListener');
+    } catch (_) {}
+  }
+
+  Stream<double> acousticTriggerStream() {
+    try {
+      return _acousticChannel.receiveBroadcastStream().map((event) {
+        if (event is num) return event.toDouble();
+        return double.tryParse(event.toString()) ?? 75.0;
+      });
+    } catch (_) {
+      return const Stream<double>.empty();
     }
   }
 }
