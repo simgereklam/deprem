@@ -15,6 +15,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Depoyu indir
         uses: actions/checkout@v4
@@ -51,3 +53,17 @@ jobs:
           name: deprem-uyari-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+
+      - name: Doğrudan APK indirme yayını oluştur (GitHub Release)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk Anadolu-Deprem-Radari.apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest Anadolu-Deprem-Radari.apk --clobber
+            gh release edit latest --latest --title "Anadolu Deprem Radarı (Son Sürüm)" --notes "Tek tıkla doğrudan APK indirme. Commit: ${GITHUB_SHA::7}"
+          else
+            gh release create latest Anadolu-Deprem-Radari.apk --target "$GITHUB_SHA" --latest --title "Anadolu Deprem Radarı (Son Sürüm)" --notes "Tek tıkla doğrudan APK indirme. Commit: ${GITHUB_SHA::7}"
+          fi
+
