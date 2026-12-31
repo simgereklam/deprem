@@ -133,7 +133,7 @@ class SeismographCard extends StatelessWidget {
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
               ),
               subtitle: const Text(
-                'Telefon sabitken dikey P-dalgasını yakalayıp yıkıcı S-dalgasından 2–8 sn önce siren çalar',
+                'Yalnızca şarja takılı, ekran kapalı ve düz zeminde sabitken gerçek deprem salınımında çalar; telefonu eline alınca jiroskop engeller',
                 style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
               ),
               value: nightGuardEnabled,

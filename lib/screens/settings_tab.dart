@@ -147,7 +147,7 @@ class SettingsTab extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('STA/LTA P-Dalgası Erken Uyarı Nöbeti'),
                 subtitle: Text(
-                  'Telefon sabitken dikey P-dalgasında (eşik ${settings.nightGuardThresholdG.toStringAsFixed(2)}g) internetsiz siren çalar',
+                  'Yalnızca ekran kapalı, düz zeminde sabit ve jiroskop hareketsizken (eşik ${settings.nightGuardThresholdG.toStringAsFixed(2)}g) gerçek deprem salınımında çalar; ele alınca çalmaz',
                   style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
                 ),
                 value: settings.nightGuardEnabled,
@@ -158,7 +158,7 @@ class SettingsTab extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Yalnızca Şarjdayken Aktif (Yanlış Alarm Koruması)'),
                   subtitle: const Text(
-                    'Gece şarja takılıyken çalışır; gün içinde cepte taşınırken asla yanlış alarm vermez',
+                    'Önerilen: Yalnızca şarja takılı ve ekran kapalıyken çalışır; telefonu eline alınca jiroskop + eğim filtresi alarmı anında engeller',
                     style: TextStyle(fontSize: 11.5, color: RadarColors.textSecondary),
                   ),
                   value: settings.nightGuardChargingOnly,
@@ -178,10 +178,10 @@ class SettingsTab extends StatelessWidget {
                   ],
                 ),
                 Slider(
-                  min: 0.15,
+                  min: 0.22,
                   max: 0.60,
-                  divisions: 9,
-                  value: settings.nightGuardThresholdG.clamp(0.15, 0.60),
+                  divisions: 19,
+                  value: settings.nightGuardThresholdG.clamp(0.22, 0.60),
                   activeColor: RadarColors.warningAmber,
                   onChanged: (v) => onChanged(
                     settings.copyWith(nightGuardThresholdG: double.parse(v.toStringAsFixed(2))),
@@ -193,7 +193,7 @@ class SettingsTab extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Akıllı Gece / Gündüz Nöbet Profili'),
                 subtitle: Text(
-                  '${settings.nightStartHour.toString().padLeft(2, '0')}:00 – ${settings.nightEndHour.toString().padLeft(2, '0')}:00 arası eşiği otomatik M ≥ ${settings.nightAlarmThreshold.toStringAsFixed(1)} yapar ve STA/LTA P-Dalgası nöbetini açar',
+                  '${settings.nightStartHour.toString().padLeft(2, '0')}:00 – ${settings.nightEndHour.toString().padLeft(2, '0')}:00 arası AFAD/Kandilli/EMSC alarm eşiğini otomatik M ≥ ${settings.nightAlarmThreshold.toStringAsFixed(1)} yapar',
                   style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
                 ),
                 value: settings.nightProfileEnabled,
@@ -279,7 +279,7 @@ class SettingsTab extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Şiddetli Sarsıntıda Otomatik Enkaz Kontrolü'),
                 subtitle: const Text(
-                  'Cihazda ≥ 0.38g şiddetli sarsıntı algılanırsa "İyi misin?" sayacını açar; yanıt yoksa Göçük SOS başlar',
+                  'Uygulama açıkken cihaz sabit zeminde ≥ 0.55g sürekli sismik salınım (≥ 2 sn) algılarsa "İyi misin?" sayacını açar',
                   style: TextStyle(fontSize: 12, color: RadarColors.textSecondary),
                 ),
                 value: settings.autoRubbleOnHeavyShake,

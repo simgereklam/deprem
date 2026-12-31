@@ -294,19 +294,19 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
           _seismographSamples.add(sample.gForce);
         });
 
-        // v9.0 Şiddetli sarsıntıda (≥ 0.38g ardışık) otomatik "İyi misin?" -> Göçük Altı Kurtarma
+        // v11.1 Şiddetli sarsıntıda (yalnızca el/döndürme hareketi YOKKEN, ≥0.55g, ≥2 sn sürekli salınım) "İyi misin?"
         if (_settings.autoRubbleOnHeavyShake && !_safetyCheckinOpen && !_rubbleCockpitOpen) {
-          if (sample.gForce >= 0.38) {
+          if (!sample.isRotating && sample.gForce >= 0.55 && sample.oscillationCount >= 4) {
             _heavyShakeStreak++;
             final nowUtc = DateTime.now().toUtc();
             final cooledDown = _lastHeavyShakeTriggerUtc == null ||
-                nowUtc.difference(_lastHeavyShakeTriggerUtc!).inSeconds >= 90;
-            if (_heavyShakeStreak >= 2 && cooledDown) {
+                nowUtc.difference(_lastHeavyShakeTriggerUtc!).inSeconds >= 120;
+            if (_heavyShakeStreak >= 32 && cooledDown) {
               _heavyShakeStreak = 0;
               _lastHeavyShakeTriggerUtc = nowUtc;
               _openSafetyCheckin();
             }
-          } else {
+          } else if (sample.isRotating || sample.gForce < 0.25) {
             _heavyShakeStreak = 0;
           }
         }

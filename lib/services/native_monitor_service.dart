@@ -57,12 +57,16 @@ class SeismographSample {
   final double verticalG;
   final double staLtaRatio;
   final bool isStationary;
+  final bool isRotating;
+  final int oscillationCount;
 
   const SeismographSample({
     required this.gForce,
     this.verticalG = 0.0,
     this.staLtaRatio = 1.0,
     this.isStationary = false,
+    this.isRotating = false,
+    this.oscillationCount = 0,
   });
 }
 
@@ -545,6 +549,8 @@ class NativeMonitorService {
             verticalG: (event['verticalG'] as num?)?.toDouble() ?? 0.0,
             staLtaRatio: (event['staLta'] as num?)?.toDouble() ?? 1.0,
             isStationary: event['stationary'] == true,
+            isRotating: event['rotating'] == true,
+            oscillationCount: (event['oscillations'] as num?)?.toInt() ?? 0,
           );
         }
         if (event is num) return SeismographSample(gForce: event.toDouble());

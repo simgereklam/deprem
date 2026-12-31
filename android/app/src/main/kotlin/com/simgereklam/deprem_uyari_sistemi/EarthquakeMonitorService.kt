@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -14,6 +15,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -88,10 +90,30 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
     private var hasSeededHistory = false
     private val seenIds = LinkedHashSet<String>()
 
+    // 7 Katmanlı "Ele Alma / Cep / Masa Çarpması" Yanlış Alarm Kalkanı
     private val gravity = floatArrayOf(0f, 0f, 9.81f)
+    private var usingLinearAccel = false
+    private var hasDedicatedGravity = false
+    private val restingGravityUnit = floatArrayOf(0f, 0f, 1f)
+    private var hasRestingGravity = false
+
+    @Volatile
+    private var lastGyroRadPerSec = 0.0
+    @Volatile
+    private var lastHumanHandlingMs = 0L
+    private var lastScreenOnMs = 0L
+
     private var shakeStartMs: Long = 0L
+    private var lastAboveThresholdMs: Long = 0L
     private var lastSensorAlarmMs: Long = 0L
     private var sensorActive = false
+
+    // Sürekli sismik salınım (sıfır geçişi / zero-crossing) doğrulayıcısı
+    private var prevAx = 0f
+    private var prevAy = 0f
+    private var prevAz = 0f
+    private var oscillationCrossings = 0
+    private var maxCandidateG = 0.0
 
     // Gerçek STA/LTA (Short-Term / Long-Term Average) Dikey P-Dalgası Erken Uyarı Durumu
     private var staEnergy = 0.004
@@ -642,17 +664,42 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         return r * 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
     }
 
-    // ==================== DONANIM İVMEÖLÇER STA/LTA P-DALGASI & KARA KUTU ====================
+    // ==================== DONANIM İVMEÖLÇER STA/LTA P-DALGASI & 7 KATMANLI ELE ALMA KALKANI ====================
     private fun updateSeismographState() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val enabled = prefs.getBoolean("nightGuardEnabled", false) || isNightWindowNow()
+        // Kullanıcının izni olmadan gece saatlerinde ivmeölçeri zorla açma
+        val enabled = prefs.getBoolean("nightGuardEnabled", false)
         if (enabled && !sensorActive) {
             val sm = sensorManager ?: return
             val linear = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
             val accel = linear ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
             if (accel != null) {
+                usingLinearAccel = linear != null
                 sm.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME)
+
+                // Jiroskop: Telefonu ele alma, çevirme veya kaldırma anında alarmı anında iptal eder
+                sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { gyro ->
+                    sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME)
+                }
+
+                // Yerçekimi sensörü: Düz zemin ve eğim açısı (<10°) doğrulaması
+                val gravSensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY)
+                if (gravSensor != null) {
+                    hasDedicatedGravity = true
+                    sm.registerListener(this, gravSensor, SensorManager.SENSOR_DELAY_GAME)
+                } else {
+                    hasDedicatedGravity = false
+                    if (usingLinearAccel) {
+                        sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { rawAcc ->
+                            sm.registerListener(this, rawAcc, SensorManager.SENSOR_DELAY_NORMAL)
+                        }
+                    }
+                }
+
                 sensorActive = true
+                stationarySinceMs = System.currentTimeMillis()
+                hasRestingGravity = false
+                resetShakeCandidate()
             }
         } else if (!enabled && sensorActive) {
             unregisterSeismograph()
@@ -663,15 +710,95 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         if (sensorActive) {
             sensorManager?.unregisterListener(this)
             sensorActive = false
-            shakeStartMs = 0L
+            usingLinearAccel = false
+            hasDedicatedGravity = false
+            hasRestingGravity = false
+            lastGyroRadPerSec = 0.0
+            resetShakeCandidate()
             blackboxPeakG = 0.0
             blackboxStartMs = 0L
         }
     }
 
+    private fun resetShakeCandidate() {
+        shakeStartMs = 0L
+        lastAboveThresholdMs = 0L
+        oscillationCrossings = 0
+        maxCandidateG = 0.0
+        prevAx = 0f
+        prevAy = 0f
+        prevAz = 0f
+    }
+
+    private fun markHumanHandling(now: Long) {
+        lastHumanHandlingMs = now
+        stationarySinceMs = now
+        hasRestingGravity = false
+        resetShakeCandidate()
+        blackboxStartMs = 0L
+        blackboxPeakG = 0.0
+    }
+
+    private fun checkTiltViolation(now: Long, gx: Float, gy: Float, gz: Float): Boolean {
+        val norm = sqrt((gx * gx + gy * gy + gz * gz).toDouble())
+        if (norm < 1.0) return false
+        val ux = gx / norm
+        val uy = gy / norm
+        val uz = gz / norm
+        // Telefon masa/komodin üzerinde yatay değilse (elde dik veya cepte) hemen engelle
+        if (kotlin.math.abs(uz) < 0.85) {
+            markHumanHandling(now)
+            return true
+        }
+        // Telefon sabit referans açısından >10° eğildiyse (ele alındı / kaldırıldı) hemen engelle
+        if (hasRestingGravity) {
+            val dot = ux * restingGravityUnit[0] +
+                uy * restingGravityUnit[1] +
+                uz * restingGravityUnit[2]
+            if (dot < 0.9848) {
+                markHumanHandling(now)
+                return true
+            }
+        }
+        return false
+    }
+
     override fun onSensorChanged(event: SensorEvent?) {
         val e = event ?: return
         val now = System.currentTimeMillis()
+
+        // KATMAN A: Jiroskop ile el/döndürme hareketini milisaniye içinde yakala ve engelle
+        if (e.sensor.type == Sensor.TYPE_GYROSCOPE) {
+            val gx = e.values[0].toDouble()
+            val gy = e.values[1].toDouble()
+            val gz = e.values[2].toDouble()
+            val omega = sqrt(gx * gx + gy * gy + gz * gz)
+            lastGyroRadPerSec = omega
+            if (omega > 0.45) {
+                markHumanHandling(now)
+            }
+            return
+        }
+
+        // KATMAN B: Yerçekimi vektörü ile eğim ve yataylık kontrolü
+        if (e.sensor.type == Sensor.TYPE_GRAVITY) {
+            gravity[0] = e.values[0]
+            gravity[1] = e.values[1]
+            gravity[2] = e.values[2]
+            checkTiltViolation(now, gravity[0], gravity[1], gravity[2])
+            return
+        }
+
+        // Lineer ivmeölçer kullanılırken ham ivmeölçer yalnızca yerçekimi vektörü için okunur
+        if (e.sensor.type == Sensor.TYPE_ACCELEROMETER && usingLinearAccel) {
+            val alpha = 0.88f
+            gravity[0] = alpha * gravity[0] + (1 - alpha) * e.values[0]
+            gravity[1] = alpha * gravity[1] + (1 - alpha) * e.values[1]
+            gravity[2] = alpha * gravity[2] + (1 - alpha) * e.values[2]
+            checkTiltViolation(now, gravity[0], gravity[1], gravity[2])
+            return
+        }
+
         if (now - lastStaLtaSampleMs < 20L) return
         lastStaLtaSampleMs = now
 
@@ -683,7 +810,7 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             ay = e.values[1]
             az = e.values[2]
         } else {
-            val alpha = 0.85f
+            val alpha = 0.88f
             gravity[0] = alpha * gravity[0] + (1 - alpha) * e.values[0]
             gravity[1] = alpha * gravity[1] + (1 - alpha) * e.values[1]
             gravity[2] = alpha * gravity[2] + (1 - alpha) * e.values[2]
@@ -692,29 +819,43 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             az = e.values[2] - gravity[2]
         }
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean("nightGuardChargingOnly", false) && !isDeviceCharging()) {
-            shakeStartMs = 0L
+        // KATMAN 1: Ekran açıksa (kullanıcı telefonu kullanıyor / eline aldı) veya ekran kapanalı <15 sn olduysa kilitle
+        if (isScreenInteractive()) {
+            lastScreenOnMs = now
+            markHumanHandling(now)
+            return
+        }
+        if (lastScreenOnMs > 0L && now - lastScreenOnMs < 15_000L) {
             stationarySinceMs = now
+            resetShakeCandidate()
+            return
+        }
+
+        // KATMAN 2: Yalnızca şarjdayken aktif olma koruması (varsayılan: AÇIK)
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean("nightGuardChargingOnly", true) && !isDeviceCharging()) {
+            stationarySinceMs = now
+            hasRestingGravity = false
+            resetShakeCandidate()
+            return
+        }
+
+        // KATMAN 3: Son 15 sn içinde el hareketi / jiroskop dönüşü olduysa alarmı engelle
+        if (now - lastHumanHandlingMs < 15_000L || lastGyroRadPerSec > 0.45) {
+            stationarySinceMs = now
+            hasRestingGravity = false
+            resetShakeCandidate()
+            return
+        }
+
+        // KATMAN 4: Düz zemin ve sabit açı kontrolü (ele alınınca veya cepte asla çalmaz)
+        if (checkTiltViolation(now, gravity[0], gravity[1], gravity[2])) {
             return
         }
 
         val gForce = sqrt((ax * ax + ay * ay + az * az).toDouble()) / 9.81
         val verticalG = kotlin.math.abs(az.toDouble()) / 9.81
-        val sensitivityG = prefs.getFloat("nightGuardThresholdG", 0.30f).toDouble()
-
-        // Sismik Kara Kutu: 0.18g üstü sarsıntılarda pik PGA ve süreyi kaydet
-        if (gForce >= 0.18) {
-            if (blackboxStartMs == 0L) blackboxStartMs = now
-            if (gForce > blackboxPeakG) blackboxPeakG = gForce
-        } else if (blackboxStartMs > 0L) {
-            val durSec = (now - blackboxStartMs) / 1000.0
-            if (durSec >= 1.2 && blackboxPeakG >= 0.20) {
-                saveBlackboxRecord(blackboxPeakG, durSec)
-            }
-            blackboxStartMs = 0L
-            blackboxPeakG = 0.0
-        }
+        val sensitivityG = prefs.getFloat("nightGuardThresholdG", 0.35f).toDouble().coerceAtLeast(0.22)
 
         // STA (~0.35 sn) / LTA (~4.0 sn) sismoloji enerji oranı
         val energy = gForce.coerceAtLeast(0.002)
@@ -722,46 +863,125 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         ltaEnergy = 0.025 * energy + 0.975 * ltaEnergy
         val staLtaRatio = staEnergy / ltaEnergy.coerceAtLeast(0.003)
 
+        // KATMAN 5: Telefon en az 25 saniye boyunca düz zeminde tam sabit kalmadan nöbet kurulmaz
         if (stationarySinceMs == 0L) stationarySinceMs = now
-        val wasStationary = (now - stationarySinceMs) >= 6000L
+        if (shakeStartMs == 0L && gForce < 0.05) {
+            val gNorm = sqrt(
+                (gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2]).toDouble()
+            )
+            if (gNorm > 1.0) {
+                restingGravityUnit[0] = (gravity[0] / gNorm).toFloat()
+                restingGravityUnit[1] = (gravity[1] / gNorm).toFloat()
+                restingGravityUnit[2] = (gravity[2] / gNorm).toFloat()
+                hasRestingGravity = true
+            }
+        }
+        val wasStationary = hasRestingGravity && (now - stationarySinceMs) >= 25_000L
+        if (!wasStationary) {
+            if (gForce > 0.08) {
+                stationarySinceMs = now
+                hasRestingGravity = false
+            }
+            resetShakeCandidate()
+            return
+        }
 
-        val pWaveOnset = wasStationary &&
-            staLtaRatio >= 3.2 &&
-            verticalG >= (sensitivityG * 0.45) &&
-            gForce >= (sensitivityG * 0.65)
+        // KATMAN 6: Tek seferlik düşürme / masaya çarpma darbesini (>2.5g ani şok) ele
+        if (gForce > 2.5 && (shakeStartMs == 0L || (now - shakeStartMs) < 400L)) {
+            markHumanHandling(now)
+            return
+        }
 
-        if (pWaveOnset || gForce >= sensitivityG) {
+        // KATMAN 7: Sürekli çok eksenli sismik salınım doğrulaması (≥ 2.8 sn + ≥ 6 sıfır geçişi)
+        val pWaveCandidate = staLtaRatio >= 3.5 &&
+            verticalG >= (sensitivityG * 0.55) &&
+            gForce >= (sensitivityG * 0.75)
+        val strongTremor = gForce >= sensitivityG
+
+        if (pWaveCandidate || strongTremor) {
             if (shakeStartMs == 0L) {
                 shakeStartMs = now
+                oscillationCrossings = 0
+                maxCandidateG = gForce
+                prevAx = ax
+                prevAy = ay
+                prevAz = az
             } else {
-                val requiredMs = if (pWaveOnset) 450L else 1100L
-                if (now - shakeStartMs >= requiredMs && now - lastSensorAlarmMs >= 30000L) {
-                    lastSensorAlarmMs = now
-                    shakeStartMs = 0L
-                    stationarySinceMs = now
-                    val city = prefs.getString("cityName", "Bulunduğunuz Konum") ?: "Bulunduğunuz Konum"
-                    val label = if (pWaveOnset) {
-                        "P-DALGASI ERKEN UYARISI! ($city)"
-                    } else {
-                        "YEREL SARSINTI ALGILANDI ($city)"
-                    }
-                    triggerNativeAlarm(
-                        title = label,
-                        magnitude = gForce * 10.0,
-                        depthKm = 0.0,
-                        distanceKm = 0.0,
-                        provider = if (pWaveOnset) "STA/LTA P-Dalgası" else "Cihaz Sensörü",
-                        isLocalSensor = true,
-                        familyAlertNote = null,
-                        isTsunamiRisk = false
-                    )
+                if (gForce > maxCandidateG) maxCandidateG = gForce
+                // Gerçek deprem ileri-geri periyodik salınır; tek yönlü kaldırma/itme sıfır geçişi üretmez
+                if (kotlin.math.abs(ax) > 0.35f && prevAx * ax < 0f) {
+                    oscillationCrossings++
+                    prevAx = ax
+                } else if (kotlin.math.abs(ax) > 0.35f && prevAx == 0f) {
+                    prevAx = ax
+                }
+                if (kotlin.math.abs(ay) > 0.35f && prevAy * ay < 0f) {
+                    oscillationCrossings++
+                    prevAy = ay
+                } else if (kotlin.math.abs(ay) > 0.35f && prevAy == 0f) {
+                    prevAy = ay
+                }
+                if (kotlin.math.abs(az) > 0.35f && prevAz * az < 0f) {
+                    oscillationCrossings++
+                    prevAz = az
+                } else if (kotlin.math.abs(az) > 0.35f && prevAz == 0f) {
+                    prevAz = az
                 }
             }
-        } else {
-            shakeStartMs = 0L
-            if (gForce > 0.12) {
+            lastAboveThresholdMs = now
+
+            // Sismik Kara Kutu: yalnızca doğrulanmış sabit salınımları kaydet
+            if (blackboxStartMs == 0L) blackboxStartMs = now
+            if (gForce > blackboxPeakG) blackboxPeakG = gForce
+
+            val durationMs = now - shakeStartMs
+            if (durationMs >= 2800L && oscillationCrossings >= 6 && now - lastSensorAlarmMs >= 60_000L) {
+                val peakToReport = maxCandidateG.coerceAtLeast(gForce)
+                lastSensorAlarmMs = now
+                resetShakeCandidate()
                 stationarySinceMs = now
+                val city = prefs.getString("cityName", "Bulunduğunuz Konum") ?: "Bulunduğunuz Konum"
+                val label = if (pWaveCandidate) {
+                    "P-DALGASI ERKEN UYARISI! ($city)"
+                } else {
+                    "YEREL SARSINTI ALGILANDI ($city)"
+                }
+                triggerNativeAlarm(
+                    title = label,
+                    magnitude = (peakToReport * 10.0).coerceIn(3.5, 8.5),
+                    depthKm = 0.0,
+                    distanceKm = 0.0,
+                    provider = if (pWaveCandidate) "STA/LTA P-Dalgası" else "Cihaz Sismografı",
+                    isLocalSensor = true,
+                    familyAlertNote = null,
+                    isTsunamiRisk = false
+                )
             }
+        } else if (shakeStartMs > 0L && (now - lastAboveThresholdMs) > 220L) {
+            // Salınım sona erdi; eğer uzun ve periyodikti ise kara kutuya kaydet
+            if (blackboxStartMs > 0L) {
+                val durSec = (now - blackboxStartMs) / 1000.0
+                if (durSec >= 2.2 && blackboxPeakG >= 0.25 && oscillationCrossings >= 5) {
+                    saveBlackboxRecord(blackboxPeakG, durSec)
+                }
+                blackboxStartMs = 0L
+                blackboxPeakG = 0.0
+            }
+            resetShakeCandidate()
+        }
+    }
+
+    private fun isScreenInteractive(): Boolean {
+        return try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) {
+                pm.isInteractive
+            } else {
+                @Suppress("DEPRECATION")
+                pm.isScreenOn
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -793,14 +1013,22 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
 
     private fun isDeviceCharging(): Boolean {
         return try {
-            val bm = getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
+            val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (intent != null) {
+                val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                return plugged != 0 ||
+                    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+            }
+            val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 bm?.isCharging == true
             } else {
-                true
+                false
             }
         } catch (_: Exception) {
-            true
+            false
         }
     }
 

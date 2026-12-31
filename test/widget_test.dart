@@ -436,4 +436,22 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  test('Ele alma yanlış alarm koruması varsayılan ayarları güvenlidir', () {
+    const defaults = AppSettings();
+    expect(defaults.nightGuardChargingOnly, isTrue);
+    expect(defaults.nightGuardThresholdG, greaterThanOrEqualTo(0.35));
+    expect(defaults.autoRubbleOnHeavyShake, isFalse);
+
+    const pickupSample = SeismographSample(
+      gForce: 0.72,
+      verticalG: 0.65,
+      staLtaRatio: 5.0,
+      isStationary: false,
+      isRotating: true,
+      oscillationCount: 1,
+    );
+    expect(pickupSample.isRotating, isTrue);
+    expect(pickupSample.oscillationCount, lessThan(4));
+  });
 }

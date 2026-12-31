@@ -142,8 +142,8 @@ class MainActivity : FlutterActivity() {
                             .putBoolean("onlyNearCity", call.argument<Boolean>("onlyNearCity") ?: false)
                             .putFloat("alarmRadiusKm", (call.argument<Double>("alarmRadiusKm") ?: 300.0).toFloat())
                             .putBoolean("nightGuardEnabled", call.argument<Boolean>("nightGuardEnabled") ?: true)
-                            .putFloat("nightGuardThresholdG", (call.argument<Double>("nightGuardThresholdG") ?: 0.30).toFloat())
-                            .putBoolean("nightGuardChargingOnly", call.argument<Boolean>("nightGuardChargingOnly") ?: false)
+                            .putFloat("nightGuardThresholdG", (call.argument<Double>("nightGuardThresholdG") ?: 0.35).toFloat())
+                            .putBoolean("nightGuardChargingOnly", call.argument<Boolean>("nightGuardChargingOnly") ?: true)
                             .putBoolean("nightProfileEnabled", call.argument<Boolean>("nightProfileEnabled") ?: true)
                             .putInt("nightStartHour", call.argument<Int>("nightStartHour") ?: 23)
                             .putInt("nightEndHour", call.argument<Int>("nightEndHour") ?: 7)
@@ -942,11 +942,31 @@ class MainActivity : FlutterActivity() {
         var sta = 0.005
         var lta = 0.005
         var stillSince = System.currentTimeMillis()
+        var lastRotationMs = 0L
+        var prevAx = 0f
+        var prevAy = 0f
+        var prevAz = 0f
+        var oscillations = 0
+        var lastOscMs = 0L
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
                 val e = event ?: return
                 val now = System.currentTimeMillis()
+
+                if (e.sensor.type == Sensor.TYPE_GYROSCOPE) {
+                    val gx = e.values[0].toDouble()
+                    val gy = e.values[1].toDouble()
+                    val gz = e.values[2].toDouble()
+                    val omega = sqrt(gx * gx + gy * gy + gz * gz)
+                    if (omega > 0.45) {
+                        lastRotationMs = now
+                        stillSince = now
+                        oscillations = 0
+                    }
+                    return
+                }
+
                 if (now - lastEmit < 55L) return
                 lastEmit = now
 
@@ -958,7 +978,7 @@ class MainActivity : FlutterActivity() {
                     ay = e.values[1]
                     az = e.values[2]
                 } else {
-                    val alpha = 0.85f
+                    val alpha = 0.88f
                     grav[0] = alpha * grav[0] + (1 - alpha) * e.values[0]
                     grav[1] = alpha * grav[1] + (1 - alpha) * e.values[1]
                     grav[2] = alpha * grav[2] + (1 - alpha) * e.values[2]
@@ -972,17 +992,48 @@ class MainActivity : FlutterActivity() {
                 sta = 0.28 * sampleEnergy + 0.72 * sta
                 lta = 0.03 * sampleEnergy + 0.97 * lta
                 val staLta = (sta / lta.coerceAtLeast(0.003)).coerceIn(0.0, 20.0)
-                if (g > 0.09) {
+
+                val isRotating = (now - lastRotationMs) < 3500L
+                if (g > 0.09 || isRotating) {
                     stillSince = now
                 }
-                val isStationary = (now - stillSince) >= 4000L
+                val isStationary = !isRotating && (now - stillSince) >= 6000L
+
+                if (g >= 0.25 && !isRotating) {
+                    if (kotlin.math.abs(ax) > 0.35f && prevAx * ax < 0f) {
+                        oscillations++
+                        prevAx = ax
+                    } else if (kotlin.math.abs(ax) > 0.35f && prevAx == 0f) {
+                        prevAx = ax
+                    }
+                    if (kotlin.math.abs(ay) > 0.35f && prevAy * ay < 0f) {
+                        oscillations++
+                        prevAy = ay
+                    } else if (kotlin.math.abs(ay) > 0.35f && prevAy == 0f) {
+                        prevAy = ay
+                    }
+                    if (kotlin.math.abs(az) > 0.35f && prevAz * az < 0f) {
+                        oscillations++
+                        prevAz = az
+                    } else if (kotlin.math.abs(az) > 0.35f && prevAz == 0f) {
+                        prevAz = az
+                    }
+                    lastOscMs = now
+                } else if (now - lastOscMs > 500L || isRotating) {
+                    oscillations = 0
+                    prevAx = 0f
+                    prevAy = 0f
+                    prevAz = 0f
+                }
 
                 events.success(
                     mapOf(
                         "g" to g,
                         "verticalG" to verticalG,
                         "staLta" to staLta,
-                        "stationary" to isStationary
+                        "stationary" to isStationary,
+                        "rotating" to isRotating,
+                        "oscillations" to oscillations
                     )
                 )
             }
@@ -991,6 +1042,9 @@ class MainActivity : FlutterActivity() {
         }
         sensorStreamListener = listener
         sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { gyro ->
+            sm.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_UI)
+        }
     }
 
     private fun stopSeismographStream() {

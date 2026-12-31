@@ -22,8 +22,8 @@ class SettingsService {
   static const _kAlarmRadiusKm = 'radar_alarm_radius_km';
   static const _kBackgroundEnabled = 'radar_background_enabled';
   static const _kNightGuardEnabled = 'radar_night_guard_enabled';
-  static const _kNightGuardThresholdG = 'radar_night_guard_threshold_g';
-  static const _kNightGuardChargingOnly = 'radar_night_guard_charging_only';
+  static const _kNightGuardThresholdG = 'radar_night_guard_threshold_g_v2';
+  static const _kNightGuardChargingOnly = 'radar_night_guard_charging_only_v2';
   static const _kNightProfileEnabled = 'radar_night_profile_enabled';
   static const _kNightStartHour = 'radar_night_start_hour';
   static const _kNightEndHour = 'radar_night_end_hour';
@@ -33,7 +33,7 @@ class SettingsService {
   static const _kDisasterBattery = 'radar_disaster_battery';
   static const _kAutoPilotMap = 'radar_auto_pilot_map';
   static const _kAutoOpenFullscreen = 'radar_auto_open_fullscreen';
-  static const _kAutoRubbleShake = 'radar_auto_rubble_shake';
+  static const _kAutoRubbleShake = 'radar_auto_rubble_shake_v2';
   static const _kResidenceFloorNote = 'radar_residence_floor_note';
   static const _kLastGpsMs = 'radar_last_gps_ms';
   static const _kWeatherOverlay = 'radar_weather_overlay';
@@ -139,8 +139,8 @@ class SettingsService {
         alarmRadiusKm: prefs.getDouble(_kAlarmRadiusKm) ?? 300.0,
         backgroundMonitorEnabled: prefs.getBool(_kBackgroundEnabled) ?? true,
         nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? true,
-        nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.30,
-        nightGuardChargingOnly: prefs.getBool(_kNightGuardChargingOnly) ?? false,
+        nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.35,
+        nightGuardChargingOnly: prefs.getBool(_kNightGuardChargingOnly) ?? true,
         nightProfileEnabled: prefs.getBool(_kNightProfileEnabled) ?? true,
         nightStartHour: prefs.getInt(_kNightStartHour) ?? 23,
         nightEndHour: prefs.getInt(_kNightEndHour) ?? 7,
@@ -150,7 +150,7 @@ class SettingsService {
         disasterBatteryMode: prefs.getBool(_kDisasterBattery) ?? false,
         autoPilotMapEnabled: prefs.getBool(_kAutoPilotMap) ?? true,
         autoOpenFullscreenMap: prefs.getBool(_kAutoOpenFullscreen) ?? true,
-        autoRubbleOnHeavyShake: prefs.getBool(_kAutoRubbleShake) ?? true,
+        autoRubbleOnHeavyShake: prefs.getBool(_kAutoRubbleShake) ?? false,
         residenceFloorNote: prefs.getString(_kResidenceFloorNote) ?? '',
         lastGpsTimestampUtc: lastGpsMs != null
             ? DateTime.fromMillisecondsSinceEpoch(lastGpsMs, isUtc: true)
