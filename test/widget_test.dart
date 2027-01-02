@@ -454,4 +454,70 @@ void main() {
     expect(pickupSample.isRotating, isTrue);
     expect(pickupSample.oscillationCount, lessThan(4));
   });
+
+  test('Varsayılan bildirim filtresi yalnızca İstanbul ve hissedilir büyük depremleri geçirir', () {
+    const defaults = AppSettings();
+    expect(defaults.selectedCityName, 'İstanbul');
+    expect(defaults.onlyNearCityAlarm, isTrue);
+    expect(defaults.alarmRadiusKm, 150.0);
+
+    final istanbul = TurkishCities.findByName('İstanbul');
+    final marmaraQuake = Earthquake(
+      id: 'marmara_1',
+      title: 'MARMARA DENİZİ (SİLİVRİ)',
+      magnitude: 4.5,
+      depthKm: 10.0,
+      latitude: 40.82,
+      longitude: 28.25,
+      dateTime: DateTime.now().toUtc(),
+      provider: 'afad',
+    );
+    final boluMajorQuake = Earthquake(
+      id: 'bolu_major',
+      title: 'DÜZCE - BOLU',
+      magnitude: 6.0,
+      depthKm: 10.0,
+      latitude: 40.84,
+      longitude: 31.15,
+      dateTime: DateTime.now().toUtc(),
+      provider: 'afad',
+    );
+    final vanQuake = Earthquake(
+      id: 'van_far',
+      title: 'MURADİYE (VAN)',
+      magnitude: 4.8,
+      depthKm: 10.0,
+      latitude: 38.98,
+      longitude: 43.76,
+      dateTime: DateTime.now().toUtc(),
+      provider: 'afad',
+    );
+    final izmirModerate = Earthquake(
+      id: 'izmir_mod',
+      title: 'SEFERİHİSAR (İZMİR)',
+      magnitude: 4.6,
+      depthKm: 10.0,
+      latitude: 38.19,
+      longitude: 26.83,
+      dateTime: DateTime.now().toUtc(),
+      provider: 'afad',
+    );
+
+    expect(
+      marmaraQuake.affectsLocation(istanbul.latitude, istanbul.longitude, radiusKm: 150.0),
+      isTrue,
+    );
+    expect(
+      boluMajorQuake.affectsLocation(istanbul.latitude, istanbul.longitude, radiusKm: 150.0),
+      isTrue,
+    );
+    expect(
+      vanQuake.affectsLocation(istanbul.latitude, istanbul.longitude, radiusKm: 150.0),
+      isFalse,
+    );
+    expect(
+      izmirModerate.affectsLocation(istanbul.latitude, istanbul.longitude, radiusKm: 150.0),
+      isFalse,
+    );
+  });
 }

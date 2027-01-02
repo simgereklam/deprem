@@ -706,10 +706,10 @@ class SettingsTab extends StatelessWidget {
               const Divider(color: RadarColors.border),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('Yalnızca ${settings.selectedCity.name} & Aile Çevresinde Alarm'),
+                title: Text('Yalnızca ${settings.selectedCity.name} İlini Etkileyen Alarmlar'),
                 subtitle: Text(
                   settings.onlyNearCityAlarm
-                      ? 'Sadece ${settings.alarmRadiusKm.round()} km içindeki depremlerde siren çalar'
+                      ? 'Sadece ${settings.selectedCity.name} çevresindeki ${settings.alarmRadiusKm.round()} km ve şehri hissedilir sarsan büyük (M ≥ 5.5) depremlerde bildirim + siren verir'
                       : 'Tüm Türkiye genelindeki eşik üstü depremlerde siren çalar',
                   style: const TextStyle(fontSize: 12, color: RadarColors.textSecondary),
                 ),

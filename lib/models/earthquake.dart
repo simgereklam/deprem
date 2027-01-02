@@ -427,6 +427,20 @@ class Earthquake {
     return raw.clamp(1.0, 10.0);
   }
 
+  /// Depremin hedef şehri etkileyip etkilemediğini belirler:
+  /// 1) Belirtilen yarıçap (varsayılan 150 km) içindeyse etkiler,
+  /// 2) Daha uzaktaysa yalnızca M ≥ 5.5 ve hedef şehirde hissedilir şiddet (MMI ≥ 3.2) üretiyorsa etkiler.
+  bool affectsLocation(
+    double targetLat,
+    double targetLon, {
+    required double radiusKm,
+    double soilBoostMmi = 0.0,
+  }) {
+    final distKm = distanceKmTo(targetLat, targetLon);
+    if (distKm <= radiusKm) return true;
+    return magnitude >= 5.5 && estimatedMmiAt(distKm, soilBoostMmi: soilBoostMmi) >= 3.2;
+  }
+
   String estimatedFeltLabelAt(double surfaceDistanceKm, {double soilBoostMmi = 0.0}) {
     final mmi = estimatedMmiAt(surfaceDistanceKm, soilBoostMmi: soilBoostMmi);
     if (mmi >= 6.5) return 'Çok Şiddetli (MMI VII+)';

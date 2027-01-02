@@ -18,8 +18,8 @@ class SettingsService {
   static const _kVibrationEnabled = 'radar_vibration_enabled';
   static const _kVoiceAlertEnabled = 'radar_voice_alert_enabled';
   static const _kShowFaultLines = 'radar_show_fault_lines';
-  static const _kOnlyNearCity = 'radar_only_near_city';
-  static const _kAlarmRadiusKm = 'radar_alarm_radius_km';
+  static const _kOnlyNearCity = 'radar_only_near_city_v2';
+  static const _kAlarmRadiusKm = 'radar_alarm_radius_km_v2';
   static const _kBackgroundEnabled = 'radar_background_enabled';
   static const _kNightGuardEnabled = 'radar_night_guard_enabled';
   static const _kNightGuardThresholdG = 'radar_night_guard_threshold_g_v2';
@@ -135,8 +135,8 @@ class SettingsService {
         vibrationEnabled: prefs.getBool(_kVibrationEnabled) ?? true,
         voiceAlertEnabled: prefs.getBool(_kVoiceAlertEnabled) ?? true,
         showFaultLines: prefs.getBool(_kShowFaultLines) ?? true,
-        onlyNearCityAlarm: prefs.getBool(_kOnlyNearCity) ?? false,
-        alarmRadiusKm: prefs.getDouble(_kAlarmRadiusKm) ?? 300.0,
+        onlyNearCityAlarm: prefs.getBool(_kOnlyNearCity) ?? true,
+        alarmRadiusKm: prefs.getDouble(_kAlarmRadiusKm) ?? 150.0,
         backgroundMonitorEnabled: prefs.getBool(_kBackgroundEnabled) ?? true,
         nightGuardEnabled: prefs.getBool(_kNightGuardEnabled) ?? true,
         nightGuardThresholdG: prefs.getDouble(_kNightGuardThresholdG) ?? 0.35,

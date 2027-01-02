@@ -709,8 +709,8 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
 
   String? _matchFamilyAlertNote(Earthquake eq) {
     for (final city in _settings.familyCities) {
-      final km = eq.distanceKmTo(city.latitude, city.longitude);
-      if (km <= _settings.alarmRadiusKm) {
+      if (eq.affectsLocation(city.latitude, city.longitude, radiusKm: _settings.alarmRadiusKm)) {
+        final km = eq.distanceKmTo(city.latitude, city.longitude);
         return 'Ailenizin bulunduğu ${city.name} iline ${km.round()} km mesafede!';
       }
     }
@@ -720,12 +720,14 @@ class _RadarHomeScreenState extends State<RadarHomeScreen>
   bool _shouldTriggerAlarm(Earthquake eq) {
     if (eq.magnitude < _settings.effectiveAlarmThreshold) return false;
     if (_settings.onlyNearCityAlarm) {
-      final distance = eq.distanceKmTo(
+      final affectsCity = eq.affectsLocation(
         _settings.effectiveLatitude,
         _settings.effectiveLongitude,
+        radiusKm: _settings.alarmRadiusKm,
+        soilBoostMmi: _settings.buildingProfile.soilAmplificationMmi,
       );
       final nearFamily = _matchFamilyAlertNote(eq) != null;
-      return distance <= _settings.alarmRadiusKm || nearFamily;
+      return affectsCity || nearFamily;
     }
     return true;
   }

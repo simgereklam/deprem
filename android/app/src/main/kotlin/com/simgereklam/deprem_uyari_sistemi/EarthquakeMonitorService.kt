@@ -246,6 +246,8 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         }
         val threshold = prefs.getFloat("alarmThreshold", 4.5f)
         val city = prefs.getString("cityName", "İstanbul") ?: "İstanbul"
+        val onlyNear = prefs.getBoolean("onlyNearCity", true)
+        val radiusKm = prefs.getFloat("alarmRadiusKm", 150f).toInt()
         val nightGuard = prefs.getBoolean("nightGuardEnabled", false)
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -258,13 +260,14 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val nightText = if (nightGuard) " • Gece Sensörü" else ""
+        val scopeText = if (onlyNear) "Sadece $city (${radiusKm} km)" else "$city (Tüm Türkiye)"
+        val nightText = if (nightGuard) " • Şarj Sensörü" else ""
         val contentText = String.format(
             Locale.forLanguageTag("tr-TR"),
             "%s • M ≥ %.1f • %s%s",
             provider,
             threshold,
-            city,
+            scopeText,
             nightText
         )
 
@@ -467,20 +470,21 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
         val ageMinutes = (System.currentTimeMillis() - q.eventMs) / 60000L
         if (ageMinutes > 20L) return false
 
-        val onlyNear = prefs.getBoolean("onlyNearCity", false)
-        val radiusKm = prefs.getFloat("alarmRadiusKm", 300f).toDouble()
+        val onlyNear = prefs.getBoolean("onlyNearCity", true)
+        val radiusKm = prefs.getFloat("alarmRadiusKm", 150f).toDouble()
         val familyCities = parseFamilyCities(prefs.getString("familyCitiesJson", "[]") ?: "[]")
 
         val distUserKm = haversineKm(q.lat, q.lon, cityLat, cityLon)
+        val affectsUserCity = affectsCity(q, distUserKm, radiusKm)
         var matchedFamilyNote: String? = null
         for (fc in familyCities) {
             val dFam = haversineKm(q.lat, q.lon, fc.second, fc.third)
-            if (dFam <= radiusKm) {
+            if (affectsCity(q, dFam, radiusKm)) {
                 matchedFamilyNote = "Ailenizin bulunduğu ${fc.first} iline ${dFam.toInt()} km!"
                 break
             }
         }
-        if (onlyNear && distUserKm > radiusKm && matchedFamilyNote == null) return false
+        if (onlyNear && !affectsUserCity && matchedFamilyNote == null) return false
 
         triggerNativeAlarm(
             title = q.title,
@@ -493,6 +497,17 @@ class EarthquakeMonitorService : Service(), SensorEventListener {
             isTsunamiRisk = isTsunamiRisk(q)
         )
         return true
+    }
+
+    private fun estimatedMmiAt(mag: Double, depthKm: Double, surfaceDistanceKm: Double): Double {
+        val hypo = sqrt(surfaceDistanceKm * surfaceDistanceKm + depthKm * depthKm + 25.0)
+        val raw = 1.5 * mag - 3.2 * kotlin.math.log10(hypo) + 3.1
+        return raw.coerceIn(1.0, 10.0)
+    }
+
+    private fun affectsCity(q: BgQuake, distKm: Double, radiusKm: Double): Boolean {
+        if (distKm <= radiusKm) return true
+        return q.mag >= 5.5 && estimatedMmiAt(q.mag, q.depthKm, distKm) >= 3.2
     }
 
     private fun parseFamilyCities(rawJson: String): List<Triple<String, Double, Double>> {
